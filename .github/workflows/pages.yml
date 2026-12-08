@@ -1,5 +1,3 @@
-# Publish the combined viewer (site/) to GitHub Pages.
-# Settings → Pages → Source: "GitHub Actions". Runs on every push to main that changes site/.
 name: Publish viewer
 on:
   push:

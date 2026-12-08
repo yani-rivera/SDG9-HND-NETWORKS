@@ -137,7 +137,7 @@ viewer:
     min_zoom: 13
   show_top_n: 100
   max_overview_mb: 3
-  cite_from: CITATION.cff                  # used if present; else 'cite' below
+  cite_from: null                 # used if present; else 'cite' below
   about: >
     Structural centrality of the street network of the San Pedro Sula metropolitan area
     (San Pedro Sula, Choloma, La Lima, Villanueva), computed on the whole metro plus a 5 km buffer so that

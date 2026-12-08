@@ -139,7 +139,7 @@ viewer:
     min_zoom: 13
   show_top_n: 100
   max_overview_mb: 3
-  cite_from: CITATION.cff
+  cite_from: null
   about: >
     Structural centrality of the street network of Tegucigalpa (Distrito Central), from the published
     v1 network (OpenStreetMap snapshot May 2025). Edge betweenness (sampled, k = 500) on an undirected,

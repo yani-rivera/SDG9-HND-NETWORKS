@@ -135,7 +135,14 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
             ax.text(pt.x, pt.y, str(q["name"]).upper(), fontsize=w_in * 0.85, color=INK, ha="center",
                     va="center", fontweight="bold", zorder=40,
                     path_effects=[pe.withStroke(linewidth=4, foreground=bg)])
-    ext = report_geom if pc.get("extent", "report") == "report" else buffer_geom
+    # extent: report | analysis | [lon_min, lat_min, lon_max, lat_max] (e.g. the urban area only)
+    ex = pc.get("extent", "report")
+    if isinstance(ex, (list, tuple)) and len(ex) == 4:
+        import geopandas as gpd
+        from shapely.geometry import box as _box
+        ext = gpd.GeoSeries([_box(*map(float, ex))], crs=4326).to_crs(metric_crs).iloc[0]
+    else:
+        ext = report_geom if ex == "report" else buffer_geom
     minx, miny, maxx, maxy = ext.bounds
     pad = 0.02 * max(maxx - minx, maxy - miny)
     ax.set_xlim(minx - pad, maxx + pad); ax.set_ylim(miny - pad, maxy + pad)
@@ -168,7 +175,9 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
     labels = ["1  lowest"] + [str(i + 1) for i in range(1, len(cols) - 1)] + [f"{len(cols)}  highest"]
     for i, c in enumerate(cols):
         ax.plot([], [], color=c, lw=wid[i] * 2.5, label=labels[i])
-    ax.plot([], [], color=th["buffer"], lw=1, label="buffer (computed, not reported)")
+    has_buffer = buffer_geom.difference(report_geom).area > 1.0
+    ax.plot([], [], color=th["buffer"], lw=1, label=pc.get("buffer_label") or (
+        "buffer (computed, not reported)" if has_buffer else "crossing the limit (computed, not reported)"))
     leg = ax.legend(loc="lower left", frameon=False, fontsize=w_in * 0.45, labelcolor=INK,
                     title="Edge betweenness (quantiles, log)", title_fontsize=w_in * 0.5)
     leg.get_title().set_color(INK)
@@ -180,7 +189,7 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
     graphs.histogram(ax2, e.loc[e[flag], m])
 
     st = prov.rec["stats"]
-    stats = (f"{st.get('edges', 0):,} edges · {st.get('edges_in_report_area', 0):,} in the metro · "
+    stats = (f"{st.get('edges', 0):,} edges · {st.get('edges_in_report_area', 0):,} {pc.get('report_name', 'inside the boundary')} · "
              f"OSM snapshot {cfg['inputs']['osm_snapshot_date']}")
     fig.text(0.05, 0.022, stats, fontsize=w_in * 0.45, color=INK)
     fig.text(0.05, 0.01, cfg.get("credits", "").strip(), fontsize=w_in * 0.38, color=MUTED, wrap=True)

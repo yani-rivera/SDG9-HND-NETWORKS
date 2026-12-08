@@ -10,7 +10,7 @@ these networks.
 **Cities so far:** San Pedro Sula metro (San Pedro Sula, Choloma, La Lima, Villanueva) and
 Tegucigalpa (Distrito Central).
 
-- Interactive viewer: TO FILL IN (GitHub Pages link)
+- Interactive viewer: https://yani-rivera.github.io/SDG9-HND-NETWORKS/
 - Data: Zenodo, one record per city (see [Data](#data))
 - Code: this repository (MIT)
 
@@ -99,7 +99,7 @@ input hashes, package versions, warnings).
 | Municipalities (adm2) | OCHA COD-AB Honduras (SINIT/SEPLAN), HDX — https://data.humdata.org/dataset/cod-ab-hnd | 2016-10-05, `hnd_admbnda_adm2_sinit_20161005.gpkg` | `data/HND/` |
 | Finished networks | Zenodo records below | v1 | `data/<CITY>/network/` |
 
-Licence of the COD-AB: TO FILL IN (from the HDX page). OSM data: ODbL 1.0, © OpenStreetMap contributors.
+Licence of the COD-AB: as stated on the HDX page (https://data.humdata.org/dataset/cod-ab-hnd). OSM data: ODbL 1.0, © OpenStreetMap contributors.
 
 If an input is missing, the scripts stop and name the file and the folder it should be in.
 
@@ -107,7 +107,7 @@ If an input is missing, the scripts stop and name the file and the folder it sho
 
 | City | Record | Notes |
 |---|---|---|
-| San Pedro Sula metro | TO FILL IN (DOI) | metro + 5 km buffer, k = 2000, seed 42 |
+| San Pedro Sula metropolitan area | https://doi.org/10.5281/zenodo.24981270 | metropolitan area + 5 km buffer, k = 2000, seed 42 |
 | Tegucigalpa (Distrito Central) | https://doi.org/10.5281/zenodo.20818187 | no buffer, k = 500. v1.0 stated a May 2025 snapshot; the data are of 2026-06-19 (corrected in v1.1). File names keep the label `TGU_2025_05`. |
 
 Both cities come from the same OSM snapshot (2026-06-19).

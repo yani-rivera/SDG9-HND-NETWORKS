@@ -59,6 +59,14 @@ Writes `poster_checks/<name>_check.png` (normal, deuteranopia, protanopia, trita
 Colour-vision model: Machado et al. 2009, severity 100, via `colorspacious` (`pip install colorspacious`).
 Independent of the Tanaka project.
 
+## Poster extent and labels (1.13.2)
+
+- `poster.extent`: `report` (default), `analysis`, or a box `[lon_min, lat_min, lon_max, lat_max]`
+  to frame the urban area when the municipality is much larger (Distrito Central).
+- `poster.report_name`: text after the count of reported edges (default "inside the boundary").
+- `poster.buffer_label`: legend text for the grey edges; default "buffer (computed, not reported)",
+  or "crossing the limit (computed, not reported)" when there is no buffer.
+
 ## Viewer
 
 One site, one data folder per city, and a **City** selector when the site holds more than one.

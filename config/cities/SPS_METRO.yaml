@@ -1,0 +1,59 @@
+# Stage 0 for the San Pedro Sula metro. Paths relative to the project root.
+city: SPS_METRO_BUF                        # label used in output names (matches the published run)
+city_name: "San Pedro Sula metro (SPS, Choloma, La Lima, Villanueva) + 5 km buffer"
+country: Honduras
+
+steps:                                     # switch each step on (true) or off (false)
+  select: false                            # SPS: polygons made by hand in QGIS on 2026-12-07 (kept)
+  buffer: false
+  osm: false                               # SPS: clipped by hand with the same osmium commands
+  baseline: false                          # SPS: BASELINE_V2 run of 2026-12-07 (published network)
+steps_note: >
+  The published SPS run (2026-12-07) was done by hand with the same steps and parameters.
+  With every step off, this config only records the hashes of the existing inputs and outputs.
+
+source:                                    # required: where the .pbf came from, and when
+  pbf: OSM/osmnode/honduras-260619.osm.pbf
+  name: "Geofabrik honduras-260619.osm.pbf"
+  url: "https://download.geofabrik.de/central-america/honduras.html"
+  snapshot: 2026-06-19
+  source_name: "OCHA COD-AB Honduras adm2 (SINIT/SEPLAN; version 2016-10-05)"
+  source_url: "https://data.humdata.org/dataset/cod-ab-hnd"
+  obtained: "TO FILL IN: date you downloaded it"
+  licence: "ODbL 1.0, © OpenStreetMap contributors"
+  
+
+polygons:
+  select:                                  # step 0: which municipalities form the city
+    adm2: data/HND/hnd_admbnda_adm2_sinit_20161005.gpkg         # TO SET: the whole-Honduras OCHA COD-AB adm2 file
+    layer: null                            # set if the file has several layers
+    code_field: admin2Pcod
+    name_field: admin2Name
+    keep: ["HN0501", "HN0502", "HN0512", "HN0511"]   # San Pedro Sula, Choloma, La Lima, Villanueva
+    note: >
+      Author's selection: the municipalities whose urban areas form one continuous built-up and
+      functional system in the Sula valley. No official metropolitan definition was available.
+      Puerto Cortés, El Progreso and Omoa are not included in this version.
+    source_name: "OCHA COD-AB Honduras, administrative level 2 (source: SINIT, 2016-10-05)"
+    source_url: "TO FILL IN (HDX page of the COD-AB)"
+    obtained: "TO FILL IN: date downloaded"
+  report: data/SPS/SPS_METRO.geojson       # written by step 0 (or kept if it exists)
+  buffer_m: 5000                           # analysis = report + 5 km (set null to use 'analysis' as is)
+  metric_crs: EPSG:32616
+  analysis: data/SPS/SPS_METRO_BUF.geojson # written by the buffer step
+
+osm:
+  filter: [w/highway]                      # all road classes (same for every city)
+  strategy: complete_ways                  # osmium default: ways crossing the edge kept whole
+
+baseline:
+  script: scripts/SDG11_TRNSPT_PKG_OSM_NETWORK_BASELINE_V2.py
+  k: 2000                                  # same k and seed for every city
+  seed: 42
+  pagerank: false
+  eigenvector: false
+  top_n: 100
+
+output:
+  osm_dir: data/SPS/osm
+  network_dir: data/SPS/network/SPS_METRO_BUF

@@ -1,0 +1,14 @@
+{
+ "cities": [
+  {
+   "id": "SPS_METRO",
+   "name": "SAN PEDRO SULA METRO",
+   "img_hosts": []
+  },
+  {
+   "id": "TGU",
+   "name": "Tegucigalpa",
+   "img_hosts": []
+  }
+ ]
+}

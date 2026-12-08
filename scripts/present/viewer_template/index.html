@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: __IMG_SRC__; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Street network centrality</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" role="application" aria-label="Map"></div>
+<aside id="panel" aria-label="Map information">
+  <button id="toggle" aria-expanded="true" aria-controls="panel-body">Hide</button>
+  <div id="panel-body">
+    <h1 id="title"></h1>
+    <p id="subtitle"></p>
+    <section id="city-row">
+      <label for="city">City</label>
+      <select id="city"></select>
+    </section>
+    <section>
+      <h2>Edge betweenness</h2>
+      <div id="legend"></div>
+      <p class="note" id="legend-note">Quantile classes on a log scale. Grey: buffer (computed, not reported).</p>
+      <label for="minclass">Show streets from class <span id="minclass-val">1</span> up
+        <span class="note" id="minclass-share"></span></label>
+      <input type="range" id="minclass" min="1" max="6" step="1" value="1" aria-describedby="minclass-share">
+    </section>
+    <section id="theme-row">
+      <label for="theme">Mode</label>
+      <select id="theme"></select>
+    </section>
+    <section>
+      <h2>Layers</h2>
+      <label id="lyr-places-label"><input type="checkbox" id="lyr-places" checked> Names (towns, main streets)</label>
+      <label id="lyr-metro-label"><input type="checkbox" id="lyr-metro" checked> Metro boundary</label>
+      <label id="lyr-buffer-label"><input type="checkbox" id="lyr-buffer" checked> Buffer</label>
+      <label><input type="checkbox" id="lyr-top"> Top 100 edges</label>
+      <label id="lyr-context-label"><input type="checkbox" id="lyr-context"> Municipalities</label>
+      <label for="inter" id="inter-label">Intersections</label>
+      <select id="inter">
+        <option value="off">Off</option>
+        <option value="3">3+ streets meet</option>
+        <option value="5">5+ streets meet</option>
+        <option value="hot">Hotspots (3+ streets on main paths)</option>
+        <option value="all">All junctions</option>
+      </select>
+      <label for="highlight">Highlight</label>
+      <select id="highlight">
+        <option value="none">Nothing</option>
+        <option value="unnamed">Unnamed streets</option>
+        <option value="restricted" id="opt-restricted">Restricted access / gates</option>
+        <option value="bridges">Bridges</option>
+      </select>
+      <p class="note" id="zoom-note"></p>
+    </section>
+    <section>
+      <h2>About</h2>
+      <p id="about"></p>
+      <p class="note" id="credits"></p>
+    </section>
+    <section>
+      <h2>How to cite</h2>
+      <p id="cite"></p>
+    </section>
+    <footer id="signature"></footer>
+  </div>
+</aside>
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

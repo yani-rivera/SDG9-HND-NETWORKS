@@ -1,0 +1,47 @@
+# poster_cities.yaml — several cities side by side, each network in a circle, same scale.
+# Run from the project root:
+#   python scripts/present/poster_cities.py --config config/poster_cities.yaml
+# Each city is read through its own present config (inputs, classes); nothing is recomputed.
+
+title: "Two Cities, Many Paths"                # TO CHOOSE
+subtitle: "Street network centrality of San Pedro Sula and Tegucigalpa"
+themes: [light, dark]                          # one poster each; or --theme light
+same_scale: true                               # true = the circles compare real size and shape
+width_in: 24
+dpi: 300
+formats: [png, pdf]
+ramp_start: 0.72                               # lowest class = 72 % background, 28 % city colour
+line_scale: 1.0
+widths: [0.15, 0.25, 0.4, 0.65, 1.0, 1.6]      # per class, lowest -> highest
+ring_alpha: 0.35                                  # >0 draws the circle outline
+name_size: 30
+title_size: 34
+
+cities:
+  - config: config/present_SPS_METRO.yaml
+    name: "San Pedro Sula"
+    country: "Honduras"
+    center: [-88.025, 15.505]                  # TO CHECK: lon, lat of the circle centre
+    radius_km: 10
+    color_light: "#8c4a2f"                     # terracotta on cream
+    color_dark: "#f2a93b"                      # amber on night
+    note: "valley floor, open grid"
+  - config: config/present_TGU.yaml
+    name: "Tegucigalpa"
+    country: "Honduras"
+    center: [-87.206, 14.085]                  # TO CHECK
+    radius_km: 10
+    color_light: "#2f6f80"                     # deep teal on cream
+    color_dark: "#9fd3f4"                      # sky on night
+    note: "closed basin, roads funnel inward"
+
+credits: "Boundaries: OCHA COD-AB Honduras adm2."
+inspired_by: "Circle layout inspired by John Nelson's city maps."   # TO CHECK: name the piece / link if you have it
+signature:
+  author: "Yanira A Rivera"
+  orcid: "0000-0003-3309-5256"
+  logo: assets/logo_mono.png
+
+output:
+  dir: output/poster_cities
+  name: poster_cities

@@ -1,0 +1,138 @@
+# Step 10 — Presentation (layers, gaps, graphs, poster, viewer)
+
+Turns the Step 0 network into what gets published. **Code is not edited between cities;
+everything that changes lives in the config.**
+
+## Where to stand
+
+Project root, `sdg9-accesibility/`:
+
+```bash
+cd /Users/yani_1/Documents/sdg9-accesibility
+python scripts/present/present.py --config config/present_SPS_METRO.yaml
+```
+
+Skip steps while iterating: `--skip poster viewer` (choices: enrich, graphs, poster, viewer, export).
+
+## Requirements
+
+Python 3.10+ with `geopandas`, `pyogrio`, `shapely`, `pyproj`, `pandas`, `numpy`,
+`matplotlib`, `PyYAML`. No OS-specific tools; the OSM tags are read with the standard library.
+Leaflet 1.9.4 is bundled in `viewer_template/vendor/` (BSD-2, licence included).
+
+## What it does
+
+| # | Module | Output |
+|---|---|---|
+| 1 | `load.py` | `edge_id = {osm_id}_{u}_{v}_{key}`; `in_report_area` (edge midpoint inside SPS_METRO); `zone` (municipality) |
+| 2 | `enrich_tags.py` | Tags BASELINE_V2 did not keep, joined by `osm_id` from the clipped `.osm`: maxspeed, surface, lanes, access, highway, junction; gates (`barrier=gate`, `lift_gate`, `swing_gate`, `sliding_gate`, `entrance`; not kerbs or bollards) → `restricted_access` flag. One streaming pass, flat memory (~0.5 s and ~27 MB on a metro-size test file). `way_tags_*.csv` |
+| 3 | `streets.py`, `gaps.py` | `streets_*.csv` (edges grouped by `ref`, else `name`; length-weighted betweenness); `ways_*.csv` (one row per OSM way: segments, length, **central_share** = share of its length in the top 1% edges); `bridges_*.csv` (bridges by rank); `gaps_*.csv` (missing name/ref/maxspeed/surface/lanes by zone and class, restricted-access share, dead-end share, intersections per km²) |
+| 3b | `intersections.py` | `intersections_*.csv` + GPKG layer `intersections`: each junction with **legs** (edges), **n_streets** (distinct streets: `ref`, else `name`, else way id for unnamed), class (dead end, continuation, name change, 2 / 3 / 4 / 5+ streets), node betweenness and **hotspot** (3+ streets and top 10% betweenness). Junction nodes within `merge_radius_m` (15 m) that share a street are merged first (dual carriageways, roundabouts). `intersections_by_zone_*.csv` and the graph `graph_intersections` summarise by municipality. |
+| 4 | `graphs.py` | top corridors (lollipop), betweenness histogram (log), share by class, gaps by zone; PNG + SVG + the CSV behind each |
+| 5 | `poster.py` | `poster_*.png/pdf`: streets by betweenness class, buffer greyed, **names of the top corridors** (`label_top_n`), lollipop + histogram, credits, signature |
+| 6 | `viewer.py` | `viewer/`: zoom-loaded web map (see below) |
+| 7 | `export.py` | `network_*.gpkg` (edges, nodes, report and analysis boundaries) + CSVs |
+| — | `palette.py` | `classes.colors` as a hex list, `custom:name` (from `palettes_custom.yaml`, shared with SDG11-TANAKA-STYLE) or `crameri:name` (optional `cmcrameri`), resampled to `classes.n`; lightness order, span and background contrast checked; origin recorded in provenance |
+| — | `prov.py` | `provenance_*.json`: script version, config hash, input hashes, packages, stats, warnings, runtime |
+
+All CSVs are UTF-8 with BOM (`utf-8-sig`). Names are never normalized (Ñ stays Ñ).
+
+## Themes: cream and dark
+
+`themes:` in the config defines each look (base `theme: light|dark`, its own palette and widths,
+optional `background`, `ink`, `muted`, `buffer`, `accent`, `glow`).
+- `poster.variants: [cream, dark]` → `poster_SPS_METRO_cream.png/pdf` and `poster_SPS_METRO_dark.png/pdf`.
+  The dark poster adds a soft glow under the top classes (`glow_from_class`).
+- `viewer.themes: [cream, dark]` → a **Mode** switch in the panel; the viewer starts in `themes.default`.
+
+- Each palette is checked against its own background: on cream, lightness must fall from lowest to
+  highest class; on dark, it must rise, so the main corridors always stand out.
+
+## Checking a poster (standalone)
+
+```bash
+python scripts/present/check_poster.py output/present_SPS_METRO/poster_SPS_METRO_graphite.png
+python scripts/present/check_poster.py "output/present_SPS_METRO/poster_*.png"      # all of them
+```
+Writes `poster_checks/<name>_check.png` (normal, deuteranopia, protanopia, tritanopia, greyscale),
+`<name>_phone.png` (390 px wide; open at 100 %) and `<name>_check.json` (provenance).
+Colour-vision model: Machado et al. 2009, severity 100, via `colorspacious` (`pip install colorspacious`).
+Independent of the Tanaka project.
+
+## Viewer
+
+One site, one data folder per city, and a **City** selector when the site holds more than one.
+
+```
+viewer/
+├── index.html  app.js  style.css  vendor/ (Leaflet)  logo.png
+└── data/
+    ├── cities.json            list of cities (id, name); written and updated by each run
+    ├── SPS_METRO/             one folder per area.id
+    │   ├── meta.json          title, classes, colours, citation, grid cells
+    │   ├── overview.geojson   always loaded: top 10% edges + main road classes
+    │   ├── background.geojson always loaded: every other street, simplified, faint, not clickable
+    │   ├── context.geojson    optional outlines (e.g. Honduras adm02) with names on hover
+    │   ├── intersections.geojson  loaded when switched on
+    │   ├── top.geojson        top 100 edges (toggle)
+    │   ├── boundaries.geojson report boundary (+ buffer, when there is one)
+    │   └── chunks/*.geojson   2 km cells, loaded from zoom 14 for the visible area
+    └── TGU/
+```
+
+- **One city or several.** Without `viewer.site_dir`, the run writes `<output>/viewer/` with this
+  city only (what goes into that city's Zenodo record). With the same `viewer.site_dir` in several
+  configs (e.g. `site_dir: site`), each run adds or replaces its own city in one shared site; the
+  other cities are left alone. The selector is hidden when there is one city.
+- **From the command line**, without touching the configs: `--site site` adds the city to `site/`
+  (the per-city `<output>/viewer/` is not written in that run).
+- **City options** (`viewer:`): `city_name` (in the selector; default `area.title`),
+  `boundary_label` (default "Metro boundary"), `buffer_label` (default "Buffer"). When the report
+  and analysis boundaries are the same (Tegucigalpa), the buffer toggle is hidden and grey means
+  streets that cross the limit.
+- **Links.** The address keeps the city and, once picked, the mode: `#city=TGU&mode=cream`.
+  Switching city keeps a mode the person picked; otherwise each city opens in its own
+  `themes.default`. An unknown city in the address falls back to the first one.
+- **Needs a web server**: GitHub Pages, or locally `cd viewer && python -m http.server`, then
+  open `http://localhost:8000`. Opening `index.html` by double-click will not load the data.
+- **Basemap**: `viewer.basemap: none` (default) draws the streets on a plain cream or night
+  background, with no key and no third party. `osm` uses OpenStreetMap tiles (light use, with
+  attribution); a custom `{url, attribution, dark_url}` also works. CARTO tiles now need an API key.
+- **Security**: Content-Security-Policy allows scripts only from the page itself, data only
+  from `./data`, images only from the chosen basemap host (none by default); all OSM text is inserted as text, never HTML.
+- **Mobile**: the panel becomes a bottom sheet under 640 px and starts collapsed.
+- **Centrality slider**: *Show streets from class k up* hides the lower classes (class 1 = all
+  streets; class 6 = only the top class, about the top 17%). The faint background stays for context.
+- **Intersections** (menu): off / 3+ streets / 5+ streets / hotspots / all junctions. Circles grow
+  with the number of streets meeting; hotspots have a ring. Loaded only when switched on.
+- **Place names** (`places.items` in the config: name, lon, lat) are drawn on the poster and as
+  labels in the viewer (toggle *Place names*). Record where the coordinates came from in `places.source`.
+- **Main street names** (top `street_labels.top_n` corridors) appear as labels from zoom
+  `street_labels.min_zoom`; toggle *Names* in the panel.
+- **Street names** show on hover (from `name`, else `ref`); the popup has the full details.
+- **How to cite** comes from `CITATION.cff` if present, otherwise from `cite:` in the config.
+
+## Poster with several cities (circles)
+
+`scripts/present/poster_cities.py --config config/poster_cities.yaml` puts each city's network in a
+circle, side by side, with the city name letter-spaced, the country and the centre coordinates
+underneath (in the style of John Nelson's "places I've called home" maps).
+
+- Each city is read through **its own present config**: same files, same classes, nothing recomputed.
+  Classes are computed **within each city**, so the poster compares cities by class, not by value.
+- `same_scale: true` (default) draws every circle at the same scale, so size and shape compare honestly.
+- Per city: `config`, `name`, `country`, `center` [lon, lat] (default: centroid of the report area),
+  `radius_km`, `color_light` / `color_dark`, optional `note`.
+- `themes: [light, dark]` writes one poster per theme; `--theme dark` for one only.
+- Provenance: `provenance_poster_cities_<theme>.json` with each city's config hash, input file hashes,
+  OSM snapshot and circle centre.
+- No water or terrain layer yet (streets only).
+
+## Checked
+
+v1.13.0 (city switch): two cities in one site (one with a buffer, one without), switch, mode kept
+across cities, address with an unknown city, phone view; no console errors. Synthetic data.
+
+Tested end to end on a synthetic network (3,120 edges; desktop and phone screenshots, chunk
+loading on zoom). **Not yet run on the real SPS data.** Fill in `TO CHECK` items in the config
+(zone field names, boundaries source) before the first real run.

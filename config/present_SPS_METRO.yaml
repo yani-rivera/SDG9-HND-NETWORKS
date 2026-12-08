@@ -1,0 +1,181 @@
+# present_SPS_METRO.yaml — presentation stage for the SPS metro network.
+# Run from the project root:
+#   python scripts/present/present.py --config config/present_SPS_METRO.yaml
+# Change this file, not the code. Paths are relative to the project root.
+
+area:
+  id: SPS_METRO
+  title: "SAN PEDRO SULA METRO"            # final (hopeful) title chosen after seeing the poster
+  subtitle: "San Pedro Sula · Choloma · La Lima · Villanueva · street network centrality"
+  report_boundary: data/SPS/SPS_METRO.geojson        # results reported inside this
+  analysis_boundary: data/SPS/SPS_METRO_BUF.geojson  # computed area (shown greyed)
+  metric_crs: EPSG:32616
+  boundaries_source: "OCHA COD-AB Honduras adm2 (SINIT/SEPLAN), version 2016-10-05, HDX; licence: TO FILL IN"
+  zones:                                             # municipal level for v1
+    path: data/SPS/SPS_METRO.gpkg                    # OCHA COD-AB adm2, the 4 municipalities
+    layer: pasted_features
+    id_field: admin2Pcod
+    name_field: admin2Name
+    keep: ["HN0501", "HN0502", "HN0512", "HN0511"]   # SPS, Choloma, La Lima, Villanueva
+
+inputs:
+  network_dir: data/SPS/network/SPS_METRO_BUF
+  label: SPS_METRO_BUF
+  metric: edge_betweenness_centrality
+  rank: edge_betweenness_rank
+  class_field: fclass
+  osm_snapshot_date: 2026-06-19
+  osm_source: "Geofabrik honduras-260619.osm.pbf"
+
+enrich:                                    # tags BASELINE_V2 did not keep, joined by osm_id
+  source_osm: data/SPS/osm/SPS_METRO_BUF.osm
+  way_tags: [maxspeed, surface, lanes, access, highway, junction]
+  node_filter:                             # nodes that close a street (gated communities)
+    barrier: [gate, lift_gate, swing_gate, sliding_gate, entrance]   # kerb, bollard etc. excluded
+  output: way_tags_SPS_METRO_BUF.csv
+
+palettes:
+  library: catalogs/palettes_custom.yaml   # same custom library as SDG11-TANAKA-STYLE (copy it here)
+
+classes:
+  n: 6
+  log: true                                # betweenness is very skewed
+  # colours run from LOWEST to HIGHEST betweenness; on cream, end with the darkest.
+  # three forms (as in the Tanaka project):
+  #   colors: ["#d8d0bf", ...]                                          hex list (n entries)
+  #   colors: {spec: custom:teal_crema, reverse: true}                  from the library
+  #   colors: {spec: crameri:lajolla, ramp_range: [0.05, 0.9], reverse: true}   needs cmcrameri
+  # used only when no themes are defined below
+  colors: ["#d8d0bf", "#e6c36a", "#e09a3e", "#c4622d", "#8c3b2b", "#3d1f1a"]
+  widths: [0.15, 0.3, 0.5, 0.8, 1.2, 1.8]
+
+themes:
+  default: cream
+  cream:
+    colors: ["#e3bd5f", "#dc9136", "#c4602a", "#9c3f26", "#66281f", "#2e1714"]   # gold → amber → rust → brown → dark
+  dark:
+    theme: dark
+    colors: ["#22395e", "#2f5d91", "#4c8bc0", "#8cc4e0", "#f2a93b", "#ffd98a"]
+  graphite:
+    theme: dark
+    colors: ["#183a42", "#22616b", "#2f8692", "#5bb0ba", "#b59ff7", "#e2d4ff"]   # deep teal → teal → violet → lilac
+  devon:
+    theme: dark
+    colors: {spec: crameri:devon, ramp_range: [0.15, 0.8]}                      # slate → indigo → violet → orchid
+  gold:
+    colors: ["#e9c25e", "#d39a34", "#b3771d", "#8a5612", "#5f3a0b", "#352006"]   # gold → honey → bronze → umber
+  backbone:
+    theme: dark
+    background: "#05070d"
+    colors: ["#14303c", "#1d5068", "#2a77a0", "#4ea6dc", "#9fd3f4", "#f4f0fb"]
+
+streets:
+  report_area_only: true
+  min_length_m: 500                        # ignore very short named pieces
+  top_share: 0.01                          # "top edges" = top 1% by betweenness
+
+intersections:                             # how many STREETS meet (ref, else name, else way id)
+  make: true
+  merge_radius_m: 15                       # merge nearby junction nodes that share a street
+  hotspot_top_share: 0.10                  # hotspot = 3+ streets and node betweenness in the top 10%
+  node_id_field: null                      # auto-detect (node_id, osmid, ...); set if needed
+  node_metric: null                        # auto-detect the node betweenness column
+
+gaps:
+  attributes: [name, ref]
+  tags: [maxspeed, surface, lanes]         # enriched OSM tags reported as gaps
+  dead_ends: true
+  intersection_density: true
+
+graphs:
+  formats: [png, svg]
+  csv_alongside: true
+  top_n: 15
+
+poster:
+  make: true
+  variants: [cream, dark, graphite, devon, gold]                # poster_SPS_METRO_cream.png, poster_SPS_METRO_dark.png
+  glow_from_class: 3                       # dark theme: halo under classes 4-6 (counted from 0)
+  width_in: 18
+  dpi: 300
+  graph_top_n: 12
+  label_top_n: 8                         # street names on the map for the top corridors
+  label_min_gap: 0.04                    # skip a name closer than this (share of map width) to another
+  extent: report                         # report = zoom to the metro; analysis = include the buffer
+  inset:                                 # closer look at the urban core (lon/lat bbox); remove to turn off
+    bbox: [-88.07, 15.42, -87.90, 15.56]   # TO CHECK: SPS centre to La Lima
+    position: [0.0, 0.62, 0.36, 0.36]      # x, y, width, height inside the map (0–1)
+    title: "San Pedro Sula – La Lima"
+  formats: [png, pdf]
+
+viewer:
+  make: true
+  themes: [cream, dark, graphite, devon, gold]                  # the viewer starts in themes.default
+  basemap: none                            # none = streets only (no key, no third party)
+                                           # osm  = OpenStreetMap tiles (light use, attribution)
+                                           # or {url: ..., attribution: ..., dark_url: ...}
+  coord_decimals: 5                        # ~1 m
+  overview:                                # always loaded
+    min_quantile: 0.90                     # top 10% edges by betweenness
+    plus_classes: [motorway, trunk, primary, secondary, motorway_link, trunk_link, primary_link]
+  chunks:                                  # loaded per cell when zoomed in
+    grid_km: 2
+    min_zoom: 14
+  background:                              # every other street, thin and faint, always visible
+    make: true                             # (simplified, geometry only, not clickable)
+    simplify_m: 10
+    decimals: 4                            # ~11 m; enough at city scale
+  context:                                 # outlines for orientation (toggle in the panel)
+    path: data/SPS/SPS_METRO.gpkg          # the 4 municipalities (a full Honduras adm2 file also works)
+    layer: pasted_features
+    label_field: admin2Name
+    name: "Municipalities"
+    simplify_m: 50
+    clip_km: 15                            # only municipalities within 15 km of the analysis area
+  street_labels:                           # names of the main corridors, always shown from min_zoom
+    top_n: 30
+    min_zoom: 13
+  show_top_n: 100
+  max_overview_mb: 3
+  cite_from: CITATION.cff                  # used if present; else 'cite' below
+  about: >
+    Structural centrality of the street network of the San Pedro Sula metropolitan area
+    (San Pedro Sula, Choloma, La Lima, Villanueva), computed on the whole metro plus a 5 km buffer so that
+    links between municipalities count. Edge betweenness (sampled, k = 2000) on an undirected,
+    length-weighted graph of all OpenStreetMap highways. The graph treats all streets as open,
+    including gated communities. Potential corridors, not measured traffic.
+
+cite:
+  authors: "Yanira A Rivera"
+  title: "San Pedro Sula metro street network centrality"
+  version: "1.0"
+  doi: null                                # fill in after the Zenodo record is published
+
+places:                                    # town names on the poster and the viewer
+  on_poster: true
+  source: "TO CHECK: town-centre coordinates (approximate, arc-minute; adjust on the map)"
+  items:
+    - {name: "San Pedro Sula", lon: -88.0333, lat: 15.5000}
+    - {name: "Choloma",        lon: -87.9531, lat: 15.6125}
+    - {name: "La Lima",        lon: -87.9167, lat: 15.4333}
+    - {name: "Villanueva",     lon: -88.0000, lat: 15.3167}
+
+export:
+  edge_id: "{osm_id}_{u}_{v}_{key}"
+  flag_column: in_report_area
+  csv_encoding: utf-8-sig
+
+signature:
+  author: "Yanira A Rivera"
+  orcid: "0000-0003-3309-5256"
+  logo: assets/logo_mono.png
+
+credits: >
+  Road data © OpenStreetMap contributors (ODbL 1.0), snapshot 2026-06-19.
+  Boundaries: TO FILL IN.
+
+output:
+  dir: output/present_SPS_METRO
+
+provenance:
+  output: provenance_SPS_METRO.json

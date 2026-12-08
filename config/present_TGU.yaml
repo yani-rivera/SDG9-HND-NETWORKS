@@ -1,0 +1,182 @@
+# present_TGU.yaml — presentation stage for the Tegucigalpa (Distrito Central) network.
+# Uses the PUBLISHED v1 network as it is (OSM snapshot May 2025, k = 500); nothing is recomputed.
+# Run from the project root:
+#   python scripts/present/present.py --config config/present_TGU.yaml --skip enrich
+# (enrich needs an .osm extract of the SAME May 2025 snapshot; skipped until we have one)
+# Change this file, not the code. Paths are relative to the project root.
+
+area:
+  id: TGU
+  title: "TEGUCIGALPA"
+  subtitle: "Distrito Central · street network centrality"
+  # Tegus has no metro (a closed basin): report area = analysis area = Distrito Central, no buffer.
+  # Checked 2026-12-08: 99.54 % of edge midpoints fall inside; the 221 outside are edges that
+  # cross the limit (shown greyed, flagged in_report_area = false).
+  report_boundary: data/TGU/TGU_ADM02.gpkg
+  analysis_boundary: data/TGU/TGU_ADM02.gpkg
+  metric_crs: EPSG:32616
+  boundaries_source: "OCHA COD-AB Honduras adm2 (SINIT/SEPLAN), version 2016-10-05, HDX; licence: TO FILL IN"
+  zones:
+    path: data/TGU/TGU_ADM02.gpkg
+    layer: pasted_features
+    id_field: admin2Pcod
+    name_field: admin2Name
+    keep: ["HN0801"]                                 # Distrito Central
+
+inputs:
+  network_dir: data/TGU/network
+  label: TGU_2025_05                                 # osm_edges_TGU_2025_05.gpkg, osm_nodes_TGU_2025_05.gpkg
+  metric: edge_betweenness_centrality
+  rank: edge_betweenness_rank
+  class_field: fclass
+  osm_snapshot_date: 2026-06-19
+  osm_source: "Geofabrik honduras-260619.osm.pbf (clipped to Distrito Central: tgu_streets.osm, 2026-06-20)"
+  column_aliases: {key: [edge_key]}                  # v1 names the key column edge_key
+
+palettes:
+  library: catalogs/palettes_custom.yaml
+
+classes:
+  n: 6
+  log: true
+  min_step: 12                                       # smallest colour distance between neighbouring classes
+  colors: ["#14303c", "#1d5068", "#2a77a0", "#4ea6dc", "#9fd3f4", "#f4f0fb"]
+  widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+
+themes:                                              # same set as SPS + backbone (the Day 24 look)
+  default: backbone
+  backbone:
+    theme: dark
+    background: "#05070d"
+    colors: ["#14303c", "#1d5068", "#2a77a0", "#4ea6dc", "#9fd3f4", "#f4f0fb"]
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  dark:
+    theme: dark
+    colors: ["#22395e", "#2f5d91", "#4c8bc0", "#8cc4e0", "#f2a93b", "#ffd98a"]
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  graphite:
+    theme: dark
+    colors: ["#183a42", "#22616b", "#2f8692", "#5bb0ba", "#b59ff7", "#e2d4ff"]
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  devon:
+    theme: dark
+    colors: {spec: crameri:devon, ramp_range: [0.15, 0.8]}
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  cream:
+    theme: light
+    colors: ["#e3bd5f", "#dc9136", "#c4602a", "#9c3f26", "#66281f", "#2e1714"]
+    widths: [0.15, 0.3, 0.5, 0.8, 1.2, 1.8]
+  gold:
+    theme: light
+    colors: ["#e9c25e", "#d39a34", "#b3771d", "#8a5612", "#5f3a0b", "#352006"]
+    widths: [0.15, 0.3, 0.5, 0.8, 1.2, 1.8]
+
+streets:
+  report_area_only: true
+  min_length_m: 500
+  top_share: 0.01
+
+intersections:
+  make: true
+  merge_radius_m: 15
+  hotspot_top_share: 0.10
+  node_id_field: node_id
+  node_metric: node_betweenness_centrality
+
+gaps:
+  attributes: [name, ref]
+  tags: [maxspeed, surface, lanes]                   # reported only once enrich has run
+  dead_ends: true
+  intersection_density: true
+
+graphs:
+  formats: [png, svg]
+  csv_alongside: true
+  top_n: 15
+
+poster:
+  make: true
+  variants: [backbone, cream]                        # poster_TGU_backbone.png, poster_TGU_cream.png
+  glow_from_class: 3
+  width_in: 18
+  dpi: 300
+  graph_top_n: 12
+  label_top_n: 8
+  label_min_gap: 0.04
+  extent: report
+  inset:
+    bbox: [-87.245, 14.055, -87.165, 14.125]         # TO CHECK: centre, both banks of the Choluteca
+    position: [0.0, 0.62, 0.36, 0.36]
+    title: "Tegucigalpa – Comayagüela"
+  formats: [png, pdf]
+
+viewer:
+  make: true
+  themes: [backbone, dark, graphite, devon, cream, gold]
+  city_name: "Tegucigalpa"                           # name in the city selector
+  boundary_label: "Distrito Central limit"           # no buffer: the buffer toggle is hidden
+  basemap: none
+  coord_decimals: 5
+  overview:
+    min_quantile: 0.90
+    plus_classes: [motorway, trunk, primary, secondary, motorway_link, trunk_link, primary_link]
+  chunks:
+    grid_km: 2
+    min_zoom: 14
+  background:
+    make: true
+    simplify_m: 10
+    decimals: 4
+  context:
+    path: data/TGU/TGU_ADM02.gpkg
+    layer: pasted_features
+    label_field: admin2Name
+    name: "Municipality"
+    simplify_m: 50
+    clip_km: 15
+  street_labels:
+    top_n: 30
+    min_zoom: 13
+  show_top_n: 100
+  max_overview_mb: 3
+  cite_from: CITATION.cff
+  about: >
+    Structural centrality of the street network of Tegucigalpa (Distrito Central), from the published
+    v1 network (OpenStreetMap snapshot May 2025). Edge betweenness (sampled, k = 500) on an undirected,
+    length-weighted graph of all OpenStreetMap highways, largest connected component. Tegucigalpa sits in
+    a closed basin, so the network is analysed for the Distrito Central alone, without a buffer.
+    The graph treats all streets as open, including gated communities. Values are relative within the
+    city: compare cities by class, not by value. Potential corridors, not measured traffic.
+
+cite:
+  authors: "Yanira A Rivera"
+  title: "Tegucigalpa street network centrality"     # TO CHECK: match the Zenodo record title
+  version: "1.1"
+  doi: "10.5281/zenodo.20818187"                     # TO CHECK: version DOI vs concept DOI
+
+places:
+  on_poster: true
+  source: "TO CHECK: approximate town-centre coordinates; adjust on the map"
+  items:
+    - {name: "Tegucigalpa", lon: -87.2040, lat: 14.1058}
+    - {name: "Comayagüela", lon: -87.2128, lat: 14.0937}
+
+export:
+  edge_id: "{osm_id}_{u}_{v}_{key}"
+  flag_column: in_report_area
+  csv_encoding: utf-8-sig
+
+signature:
+  author: "Yanira A Rivera"
+  orcid: "0000-0003-3309-5256"
+  logo: assets/logo_mono.png
+
+credits: >
+  Road data © OpenStreetMap contributors (ODbL 1.0), snapshot May 2025.
+  Boundaries: OCHA COD-AB Honduras adm2 (TO FILL IN: licence).
+
+output:
+  dir: output/present_TGU
+
+provenance:
+  output: provenance_TGU.json

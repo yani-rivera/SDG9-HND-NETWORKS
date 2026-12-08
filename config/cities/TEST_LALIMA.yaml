@@ -1,0 +1,52 @@
+# TEST config: runs every step end to end on a small area (La Lima + 1 km), writing ONLY to
+# data/TEST/ so nothing published is touched. BASELINE_V2 should take minutes, not 75.
+# Delete data/TEST/ afterwards if you like.
+city: TEST_LALIMA
+city_name: "TEST: La Lima + 1 km buffer"
+country: Honduras
+
+steps:                                     # all on: this is the end-to-end check
+  select: true
+  buffer: true
+  osm: true
+  baseline: true
+
+source:                                    # INPUT: the same Honduras snapshot as SPS
+  pbf: OSM/osmnode/honduras-260619.osm.pbf
+  name: "Geofabrik honduras-260619.osm.pbf"
+  url: "https://download.geofabrik.de/central-america/honduras.html"
+  snapshot: 2026-06-19
+  obtained: "TO FILL IN: date you downloaded it"
+  licence: "ODbL 1.0, © OpenStreetMap contributors"
+
+polygons:
+  select:                                  # INPUT: whole-Honduras adm2
+    adm2: data/local/hnd_adm2.gpkg         # TO SET: path to your whole-Honduras COD-AB adm2 file
+    layer: null
+    code_field: admin2Pcod
+    name_field: admin2Name
+    keep: ["HN0512"]                       # La Lima only (small, fast)
+    note: "Test run: one small municipality to check the pipeline end to end."
+    source_name: "OCHA COD-AB Honduras, administrative level 2"
+    source_url: "TO FILL IN"
+    obtained: "TO FILL IN"
+  report: data/TEST/TEST_LALIMA.geojson            # OUTPUT (written by step 0)
+  buffer_m: 1000
+  metric_crs: EPSG:32616
+  analysis: data/TEST/TEST_LALIMA_BUF.geojson      # OUTPUT (written by step 1)
+
+osm:
+  filter: [w/highway]
+  strategy: complete_ways
+
+baseline:
+  script: scripts/SDG11_TRNSPT_PKG_OSM_NETWORK_BASELINE_V2.py
+  k: 2000
+  seed: 42
+  pagerank: false
+  eigenvector: false
+  top_n: 100
+
+output:                                    # OUTPUT folders (only under data/TEST/)
+  osm_dir: data/TEST/osm
+  network_dir: data/TEST/network

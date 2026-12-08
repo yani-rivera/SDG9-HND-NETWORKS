@@ -1,0 +1,58 @@
+# Stage 0 for Tegucigalpa (Distrito Central). Paths relative to the project root.
+# Tegus has no metro (a closed basin): the Distrito Central alone, no buffer.
+city: TGU
+city_name: "Tegucigalpa (Distrito Central)"
+country: Honduras
+
+steps:                                     # the published v1 network already exists: record, don't rerun
+  select: false
+  buffer: false
+  osm: false
+  baseline: false
+steps_note: >
+  The published v1 network (files labelled TGU_2025_05) was built on 2026-06-23 by BASELINE_V2 v2.0
+  from OSM/osmnode/tgu_streets.osm, cut on 2026-06-20 from the Geofabrik extract of 2026-06-19
+  (osmosis_replication_timestamp=2026-06-19T20:21:41Z). The "2025-05" snapshot date entered in that
+  run was wrong; the data are of 2026-06-19. File names keep the v1 label for continuity.
+
+source:
+  pbf: OSM/osmnode/honduras-260619.osm.pbf
+  name: "Geofabrik honduras-260619.osm.pbf"
+  url: "https://download.geofabrik.de/central-america/honduras.html"
+  snapshot: 2026-06-19
+  obtained: 2026-06-20                     # file date on disk (TO CHECK)
+  licence: "ODbL 1.0, © OpenStreetMap contributors"
+
+polygons:
+  select:
+    adm2: data/HND/hnd_admbnda_adm2_sinit_20161005.gpkg          # TO SET: the whole-Honduras OCHA COD-AB adm2 file in data/HND
+    layer: null
+    code_field: admin2Pcod
+    name_field: admin2Name
+    keep: ["HN0801"]                       # Distrito Central
+    note: >
+      Tegucigalpa and Comayagüela form the Distrito Central; the city sits in a closed basin and is
+      analysed alone, without neighbouring municipalities or a buffer.
+    source_name: "OCHA COD-AB Honduras adm2 (SINIT/SEPLAN; version 2016-10-05)"
+    source_url: "https://data.humdata.org/dataset/cod-ab-hnd"
+    obtained: "TO FILL IN: date you downloaded it"
+  report: data/TGU/TGU_ADM02.gpkg
+  buffer_m: null                           # no buffer
+  metric_crs: EPSG:32616
+  analysis: data/TGU/TGU_ADM02.gpkg        # same as report
+
+osm:
+  filter: [w/highway]
+  strategy: complete_ways
+
+baseline:
+  script: scripts/SDG11_TRNSPT_PKG_OSM_NETWORK_BASELINE_V2.py
+  k: 500                                   # v1 used 500 (SPS: 2000); v2 rebuilds both the same way
+  seed: 42                                 # TO CHECK in network_metadata_TGU_2025_05.json
+  pagerank: true
+  eigenvector: true
+  top_n: 100
+
+output:
+  osm_dir: OSM/osmnode
+  network_dir: data/TGU/network

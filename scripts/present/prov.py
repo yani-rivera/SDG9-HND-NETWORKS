@@ -7,7 +7,7 @@ import sys
 import time
 from importlib import metadata
 
-SCRIPT_VERSION = "1.13.2"
+SCRIPT_VERSION = "1.15.8"
 PACKAGES = ["geopandas", "pyogrio", "shapely", "pyproj", "matplotlib", "PyYAML", "numpy", "pandas"]
 
 

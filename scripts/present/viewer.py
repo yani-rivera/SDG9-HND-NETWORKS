@@ -122,6 +122,27 @@ def _host(url):
     return f"{u.scheme}://{host}"
 
 
+def _start_view(cfg, vc, min_zoom, prov):
+    """Where the map is centred when it opens: viewer.start.center [lon, lat], else the first entry
+    of places.items (the city centre); else null (whole area, as before). The zoom stays the one
+    that shows the whole area unless viewer.start.zoom is set."""
+    st = vc.get("start") or {}
+    if st.get("center"):
+        lon, lat = map(float, st["center"])
+        src = "viewer.start.center"
+    else:
+        items = (cfg.get("places") or {}).get("items") or []
+        if not items:
+            return None
+        lon, lat = float(items[0]["lon"]), float(items[0]["lat"])
+        src = f"places.items[0] ({items[0].get('name', '')})"
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+        raise SystemExit(f"viewer start: lon/lat out of range: {lon}, {lat} (from {src}; [lon, lat] order)")
+    z = int(st["zoom"]) if st.get("zoom") is not None else None
+    prov.stat("viewer_start", {"center_lonlat": [lon, lat], "zoom": z, "from": src})
+    return {"center": [lat, lon], "zoom": z}
+
+
 def _themes(cfg, cols, wid):
     """{name: {dark, colors, widths}} for the viewer's theme switch."""
     import palette
@@ -297,10 +318,12 @@ def make(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, inte
         shutil.copy(sig["logo"], os.path.join(vdir, logo_name))
 
     basemap = _basemap(vc)
+    start = _start_view(cfg, vc, int(ch.get("min_zoom", 14)), prov)
     minx, miny, maxx, maxy = gpd.GeoSeries([buffer_geom], crs=metric_crs).to_crs(4326).total_bounds
     meta = {
         "title": cfg["area"]["title"], "subtitle": cfg["area"].get("subtitle", ""),
         "bounds": [[miny, minx], [maxy, maxx]],
+        "start": start,
         "colors": cols, "widths": wid, "min_zoom": int(ch.get("min_zoom", 14)),
         "cells": cells, "snapshot": str(cfg["inputs"]["osm_snapshot_date"]),
         "credits": (cfg.get("credits") or "").strip(),

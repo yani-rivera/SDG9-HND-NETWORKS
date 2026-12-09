@@ -1,4 +1,9 @@
-"""Graphs, each saved with the CSV behind it (utf-8-sig)."""
+"""Graphs, each saved with the CSV behind it (utf-8-sig).
+
+Colours follow the map: the class palette of the active theme (lowest -> highest). The top
+class colours the main marks; the histogram colours each bar by the class it falls in, so it
+doubles as the legend. The old single 'accent' is only a fallback when no palette is set.
+"""
 import os
 
 import matplotlib
@@ -7,13 +12,36 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-T = {"ink": "#2b2620", "muted": "#7a7266", "accent": "#c4622d"}
+T = {"ink": "#2b2620", "muted": "#7a7266", "accent": "#c4622d", "classes": None, "breaks": None}
 
 
-def set_theme(ink=None, muted=None, accent=None):
+def set_theme(ink=None, muted=None, accent=None, classes=None, breaks=None):
+    """classes: hex list lowest -> highest (the map's palette); breaks: class breaks in the
+    histogram's units (log10 when classes.log is true), as returned by classes.breaks()."""
     for k, v in (("ink", ink), ("muted", muted), ("accent", accent)):
         if v:
             T[k] = v
+    T["classes"] = list(classes) if classes is not None else None
+    T["breaks"] = np.asarray(breaks, float) if breaks is not None else None
+
+
+SPIKE_NOTE = "{n:,} edges share one value"
+
+
+def top_color():
+    """The map's highest class, else the accent."""
+    return T["classes"][-1] if T["classes"] else T["accent"]
+
+
+def series_colors(n):
+    """n colours taken from the upper part of the class palette (skips the faint low classes)."""
+    pal = T["classes"]
+    if not pal:
+        return [T["accent"]] * n
+    start = min(len(pal) // 3, max(len(pal) - n, 0))
+    upper = pal[start:]
+    idx = np.linspace(0, len(upper) - 1, n).round().astype(int)
+    return [upper[i] for i in idx]
 
 
 def _style(ax):
@@ -24,21 +52,42 @@ def _style(ax):
     ax.tick_params(colors=T["ink"], labelsize=8)
 
 
-def lollipop(ax, streets, top_n=15):
+def lollipop(ax, streets, top_n=15, numbered=False, on_map=None):
+    """numbered: add each street's rank, the numbers used on the map (label_style: numbers).
+    on_map: ranks that have a number on the map; the others are marked '(off map)'."""
     d = streets.head(top_n).iloc[::-1]
     y = np.arange(len(d))
     ax.hlines(y, 0, d["btw_length_weighted"], color=T["muted"], lw=1)
-    ax.plot(d["btw_length_weighted"], y, "o", color=T["accent"], ms=5)
-    ax.set_yticks(y, [s[:34] for s in d["street"]], fontsize=8)
+    ax.plot(d["btw_length_weighted"], y, "o", color=top_color(), ms=5)
+    names = [s[:34] for s in d["street"]]
+    if numbered:
+        names = [f"{name}  {len(d) - i}" + ("" if on_map is None or (len(d) - i) in on_map else " (off map)")
+                 for i, name in enumerate(names)]   # rank at the axis, next to the bar
+    ax.set_yticks(y, names, fontsize=8)
     ax.set_xlabel("Length-weighted edge betweenness (normalized)", fontsize=8, color=T["ink"])
     ax.set_title(f"Top {len(d)} corridors", fontsize=10, color=T["ink"], loc="left")
     _style(ax)
 
 
-def histogram(ax, values):
+def histogram(ax, values, note=SPIKE_NOTE, ratio=5.0):
+    """note: text for a bin far taller than the rest (ties at one value), with {n} = edges
+    in it; set it to false/None to leave the spike unmarked."""
     v = np.asarray(values, float)
     v = np.log10(v[v > 0])
-    ax.hist(v, bins=60, color=T["accent"], alpha=0.85)
+    counts, edges = np.histogram(v, bins=60)
+    centers = (edges[:-1] + edges[1:]) / 2
+    pal, b = T["classes"], T["breaks"]
+    if pal and b is not None:                  # each bar in the colour of its class on the map
+        cols = [pal[min(i, len(pal) - 1)] for i in np.digitize(centers, b)]
+    else:
+        cols = [T["accent"]] * len(centers)
+    ax.bar(centers, counts, width=np.diff(edges), color=cols, linewidth=0)
+    nz = counts[counts > 0]
+    top = int(np.argmax(counts)) if len(counts) else 0
+    if note and len(nz) > 3 and counts[top] > ratio * np.median(nz):
+        ax.annotate(str(note).format(n=int(counts[top])), xy=(centers[top], counts[top]),
+                    xytext=(10, -2), textcoords="offset points", ha="left", va="top",
+                    fontsize=8, color=T["ink"])
     ax.set_xlabel("log10 edge betweenness", fontsize=8, color=T["ink"])
     ax.set_ylabel("Edges", fontsize=8, color=T["ink"])
     ax.set_title("Few streets carry most shortest paths", fontsize=10, color=T["ink"], loc="left")
@@ -48,7 +97,7 @@ def histogram(ax, values):
 def by_class(ax, e, metric, cls):
     s = e.groupby(cls)[metric].sum().sort_values()
     s = s / s.sum() * 100
-    ax.barh(s.index.astype(str), s.values, color=T["accent"])
+    ax.barh(s.index.astype(str), s.values, color=top_color())
     ax.set_xlabel("Share of total edge betweenness (%)", fontsize=8, color=T["ink"])
     ax.set_title("Betweenness by road class", fontsize=10, color=T["ink"], loc="left")
     _style(ax)
@@ -60,8 +109,7 @@ def gaps_bars(ax, gaps):
     if z.empty or not cols:
         ax.axis("off")
         return
-    (z[cols] * 100).plot.bar(ax=ax, color=["#8c3b2b", "#e09a3e", "#e6c36a", "#7a7266", "#3d1f1a",
-                                            "#c4622d", "#d8d0bf"][:len(cols)], width=0.8)
+    (z[cols] * 100).plot.bar(ax=ax, color=series_colors(len(cols)), width=0.8)
     ax.set_ylabel("% of edges missing", fontsize=8, color=T["ink"])
     ax.set_xlabel("")
     ax.legend([c.replace("missing_", "") for c in cols], fontsize=7, frameon=False)
@@ -78,9 +126,8 @@ def intersections_bars(ax, xz):
         return
     d = xz.set_index("zone")[cols]
     share = d.div(d.sum(axis=1), axis=0) * 100
-    pal = ["#cfc6b4", "#e6c36a", "#e09a3e", "#c4622d", "#8c3b2b", "#3d1f1a"]
     left = np.zeros(len(share))
-    for c, col in zip(cols, pal[-len(cols):] if len(cols) < 6 else pal):
+    for c, col in zip(cols, series_colors(len(cols))):
         ax.barh(share.index.astype(str), share[c], left=left, color=col, label=c)
         left += share[c].values
     ax.set_xlabel("% of junction points", fontsize=8, color=T["ink"])
@@ -97,17 +144,22 @@ def make_all(e, streets, gaps, cfg, out_dir, flag, prov, xz=None):
     items = {
         "top_corridors": (lambda ax: lollipop(ax, streets, gc.get("top_n", 15)),
                           streets.head(gc.get("top_n", 15))),
-        "btw_hist": (lambda ax: histogram(ax, rep[m]), rep[["edge_id", m]]),
+        "btw_hist": (lambda ax: histogram(ax, rep[m], note=gc.get("spike_note", SPIKE_NOTE)),
+                     rep[["edge_id", m]]),
         "btw_by_class": (lambda ax: by_class(ax, rep, m, cls), rep.groupby(cls)[m].sum().reset_index()),
         "attr_gaps": (lambda ax: gaps_bars(ax, gaps), gaps),
     }
     if xz is not None:
         items["intersections"] = (lambda ax: intersections_bars(ax, xz), xz)
+    import classes as _c
+    import poster as _p
+    th = _p.theme(cfg.get("poster") or {})
+    b, _log = _c.breaks(rep[m], cfg)
+    b = _c.log_breaks(b, _log)                 # the histogram axis is always log10
+    pal, _w = _c.colors(cfg)
     for name, (draw, data) in items.items():
         fig, ax = plt.subplots(figsize=(6, 4), dpi=150)
-        import poster as _p
-        th = _p.theme(cfg.get("poster") or {})
-        set_theme(th["ink"], th["muted"], th["accent"])
+        set_theme(th["ink"], th["muted"], th["accent"], classes=pal, breaks=b)
         fig.patch.set_facecolor(th["background"])
         ax.set_facecolor("none")
         draw(ax)

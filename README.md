@@ -96,7 +96,7 @@ input hashes, package versions, warnings).
 | Input | Source | Version used | Put it in |
 |---|---|---|---|
 | OpenStreetMap, Honduras | Geofabrik, `honduras-260619.osm.pbf` — https://download.geofabrik.de/central-america/honduras.html | snapshot 2026-06-19 (`osmosis_replication_timestamp=2026-06-19T20:21:41Z`) | `OSM/osmnode/` |
-| Municipalities (adm2) | OCHA COD-AB Honduras (SINIT/SEPLAN), HDX — https://data.humdata.org/dataset/cod-ab-hnd | 2016-10-05, `hnd_admbnda_adm2_sinit_20161005.gpkg` | `data/HND/` |
+| Municipalities (adm2) | OCHA COD-AB Honduras (SINIT/SEPLAN), HDX — https://data.humdata.org/dataset/cod-ab-hnd | HDX release 8 Dec 2026, `hnd_admin2.shp` (P-codes `HND.ddd.ddd`); geometry identical to version 2016-10-05 (`hnd_admbnda_adm2_sinit_20161005`, codes `HNdddd`), checked 9 Dec 2026. The report and analysis polygons were made from the 2016 file and kept. | `data/HND/` |
 | Finished networks | Zenodo records below | v1 | `data/<CITY>/network/` |
 
 Licence of the COD-AB: as stated on the HDX page (https://data.humdata.org/dataset/cod-ab-hnd). OSM data: ODbL 1.0, © OpenStreetMap contributors.

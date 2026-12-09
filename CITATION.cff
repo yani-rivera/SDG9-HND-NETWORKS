@@ -11,9 +11,9 @@ authors:
     orcid: "https://orcid.org/0000-0003-3309-5256"
     affiliation: "Independent researcher"
 version: "1.0.0"
-date-released: "2026-12-08"
+date-released: "TO FILL IN"
 license: MIT
-repository-code: "https://github.com/yani-rivera/SDG9-HND-NETWORKS"
+repository-code: "TO FILL IN: https://github.com/<user>/SDG9-HND-NETWORKS"
 keywords:
   - street network
   - betweenness centrality

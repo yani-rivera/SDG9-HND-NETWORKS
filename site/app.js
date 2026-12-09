@@ -68,7 +68,28 @@
     if (!meta.has_restricted) $("opt-restricted").disabled = true;
 
     const map = L.map("map", { preferCanvas: true, zoomControl: true });
-    map.fitBounds(meta.bounds);
+    // open centred on the city centre (meta.start), at the zoom that shows the whole area
+    // (or meta.start.zoom if the config sets one); without a centre, the whole area as before
+    if (meta.start && meta.start.center) {
+      map.setView(meta.start.center, meta.start.zoom != null ? meta.start.zoom : map.getBoundsZoom(meta.bounds));
+    } else {
+      map.fitBounds(meta.bounds);
+    }
+    // button under the zoom control: back to the whole area
+    const Whole = L.Control.extend({
+      options: { position: "topleft" },
+      onAdd: function () {
+        const box = L.DomUtil.create("div", "leaflet-bar");
+        const a = L.DomUtil.create("a", "whole-area", box);
+        a.href = "#"; a.setAttribute("role", "button");
+        a.title = "Show the whole area"; a.setAttribute("aria-label", "Show the whole area");
+        a.textContent = "\u2922";
+        L.DomEvent.disableClickPropagation(box);
+        L.DomEvent.on(a, "click", (ev) => { L.DomEvent.preventDefault(ev); map.fitBounds(meta.bounds); });
+        return box;
+      },
+    });
+    map.addControl(new Whole());
     const bm = meta.basemap || {};
     const tileUrl = (d) => (d && bm.dark_url) ? bm.dark_url : bm.url;
     const tiles = bm.url ? L.tileLayer(tileUrl(false), {

@@ -11,21 +11,28 @@
    -87.72505639901469
   ]
  ],
+ "start": {
+  "center": [
+   15.5,
+   -88.0333
+  ],
+  "zoom": null
+ },
  "colors": [
-  "#e3bd5f",
-  "#dc9136",
-  "#c4602a",
-  "#9c3f26",
-  "#66281f",
-  "#2e1714"
+  "#14303c",
+  "#1d5068",
+  "#2a77a0",
+  "#4ea6dc",
+  "#9fd3f4",
+  "#f4f0fb"
  ],
  "widths": [
   0.15,
-  0.3,
-  0.5,
-  0.8,
-  1.2,
-  1.8
+  0.25,
+  0.4,
+  0.6,
+  0.9,
+  1.4
  ],
  "min_zoom": 14,
  "cells": {
@@ -3649,7 +3656,7 @@
   ]
  },
  "snapshot": "2026-06-19",
- "credits": "Road data © OpenStreetMap contributors (ODbL 1.0), snapshot 2026-06-19. Boundaries: TO FILL IN.",
+ "credits": "Road data © OpenStreetMap contributors (ODbL 1.0), snapshot 2026-06-19. Boundaries: Honduras administrative level 0-2 boundaries (COD-AB), dataset version 01, OCHA / HDX (source SINIT/SEPLAN), CC BY-IGO.",
  "author": "Yanira A Rivera",
  "orcid": "0000-0003-3309-5256",
  "logo": "logo.png",
@@ -3660,28 +3667,28 @@
   "doi": null
  },
  "about": "Structural centrality of the street network of the San Pedro Sula metropolitan area (San Pedro Sula, Choloma, La Lima, Villanueva), computed on the whole metro plus a 5 km buffer so that links between municipalities count. Edge betweenness (sampled, k = 2000) on an undirected, length-weighted graph of all OpenStreetMap highways. The graph treats all streets as open, including gated communities. Potential corridors, not measured traffic.",
- "has_restricted": false,
+ "has_restricted": true,
  "themes": {
-  "cream": {
-   "dark": false,
+  "backbone": {
+   "dark": true,
    "colors": [
-    "#e3bd5f",
-    "#dc9136",
-    "#c4602a",
-    "#9c3f26",
-    "#66281f",
-    "#2e1714"
+    "#14303c",
+    "#1d5068",
+    "#2a77a0",
+    "#4ea6dc",
+    "#9fd3f4",
+    "#f4f0fb"
    ],
    "widths": [
     0.15,
-    0.3,
-    0.5,
-    0.8,
-    1.2,
-    1.8
+    0.25,
+    0.4,
+    0.6,
+    0.9,
+    1.4
    ],
-   "background": "#f3ecdd",
-   "buffer": "#cfc8b8",
+   "background": "#05070d",
+   "buffer": "#232a3d",
    "label": null,
    "street_label": null
   },
@@ -3697,11 +3704,11 @@
    ],
    "widths": [
     0.15,
-    0.3,
-    0.5,
-    0.8,
-    1.2,
-    1.8
+    0.25,
+    0.4,
+    0.6,
+    0.9,
+    1.4
    ],
    "background": "#0b1020",
    "buffer": "#232a3d",
@@ -3720,11 +3727,11 @@
    ],
    "widths": [
     0.15,
-    0.3,
-    0.5,
-    0.8,
-    1.2,
-    1.8
+    0.25,
+    0.4,
+    0.6,
+    0.9,
+    1.4
    ],
    "background": "#0b1020",
    "buffer": "#232a3d",
@@ -3743,14 +3750,37 @@
    ],
    "widths": [
     0.15,
-    0.3,
-    0.5,
-    0.8,
-    1.2,
-    1.8
+    0.25,
+    0.4,
+    0.6,
+    0.9,
+    1.4
    ],
    "background": "#0b1020",
    "buffer": "#232a3d",
+   "label": null,
+   "street_label": null
+  },
+  "cream": {
+   "dark": false,
+   "colors": [
+    "#e3bd5f",
+    "#dc9136",
+    "#c4602a",
+    "#9c3f26",
+    "#66281f",
+    "#2e1714"
+   ],
+   "widths": [
+    0.15,
+    0.25,
+    0.4,
+    0.6,
+    0.9,
+    1.4
+   ],
+   "background": "#f3ecdd",
+   "buffer": "#cfc8b8",
    "label": null,
    "street_label": null
   },
@@ -3766,11 +3796,11 @@
    ],
    "widths": [
     0.15,
-    0.3,
-    0.5,
-    0.8,
-    1.2,
-    1.8
+    0.25,
+    0.4,
+    0.6,
+    0.9,
+    1.4
    ],
    "background": "#f3ecdd",
    "buffer": "#cfc8b8",
@@ -3958,7 +3988,7 @@
   }
  ],
  "context_name": "Municipalities",
- "default_theme": "cream",
+ "default_theme": "backbone",
  "has_buffer": true,
  "boundary_label": "Metro boundary",
  "buffer_label": "Buffer"

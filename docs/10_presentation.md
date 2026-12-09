@@ -67,6 +67,124 @@ Independent of the Tanaka project.
 - `poster.buffer_label`: legend text for the grey edges; default "buffer (computed, not reported)",
   or "crossing the limit (computed, not reported)" when there is no buffer.
 
+## Poster line style and chart colours (1.14.0)
+
+- `poster.style: lines` (default) draws the city posters like the circle posters: crisp lines,
+  no halo, lower classes blended toward the background (`poster.fade`, 0.55 = lowest class 55 %
+  background), widths from the theme times `poster.line_scale`. `style: glow` brings back the old
+  halos on dark themes (`glow_from_class`).
+- `poster.inset.line_scale` (default 1.0; 0.8 in both configs) replaces the fixed x1.6 that made the
+  inset a knot of thick lines.
+- `poster.legend_scale` (1.4) makes the legend text and swatches readable.
+- Charts follow the map palette of each poster variant: lollipop dots and road-class bars in the
+  highest class colour, the histogram coloured bar by bar by class (it doubles as the legend), the
+  gaps and intersections bars from the upper part of the palette. Charts use the palette as
+  configured (not faded) so the low classes stay readable. Stand-alone `graph_*` files use the
+  default theme.
+- Optional `classes.quantiles` (n - 1 rising cut points) instead of equal sixths, e.g.
+  `[0.5, 0.75, 0.9, 0.97, 0.995]` keeps the top class to the busiest 0.5 % of edges. It changes the
+  classes in the poster, viewer and exports alike, so it is left commented out for the published v1.0.
+- SPS now uses the Tegucigalpa settings: thin widths on the dark themes and `backbone` as the default.
+
+## Numbers in steps, never under a place name (1.15.8)
+
+Each corridor number tries, in order: (1) a free spot along its street; (2) the same spots with the
+circles allowed to touch each other (never a place name); (3) a free spot beside the street, with a thin
+leader line back to it; (4) a forced spot that is still not under a place name; (5) only then anywhere.
+A street lying entirely under a place name (e.g. in the historic centre) gets its number beside the name,
+with a leader line.
+
+## How to read it (1.15.6)
+
+`poster.how_to_read`: one line under the subtitle telling readers what the map shows: "This map
+highlights each street by how many of the shortest routes across the city would pass along it. The
+strongest lines are the corridors. Routes are measured by distance, not travel time or traffic."
+"Would" because betweenness counts potential routes, not measured traffic; the graph is weighted by
+length. Worded to fit every theme (darkest on cream, brightest on dark); `false` removes it.
+`how_to_read_y` (-0.12, 1.15.7) sets its height: just under the subtitle, clear of the map.
+
+## Numbers never stacked (1.15.5)
+
+The overlap test now measures each number's whole circle plus its buffer (it measured only the digits,
+so circles could overlap), tries up to 40 pieces of the street at 5 points each, and only as a last resort
+places the number at the free-est spot inside the map (farthest from the labels already placed).
+
+## Corridors off the map (1.15.4)
+
+With a round map, a top corridor can lie outside the circle (e.g. Cuyamel–San Cristóbal, far west of
+the SPS metro). It gets no number on the map (a WARNING per poster says so), and the Top corridors chart
+marks it "(off map)", so the chart and the map always agree.
+
+## Number markers in the palette, with a buffer (1.15.3)
+
+The corridor numbers are drawn in the palette's top class colour (number and ring), with a ring of
+background colour around each circle (`label_number_halo`, points; 0 = none) so they stand out on busy
+streets. `label_number_scale` sets their size.
+
+## Every corridor numbered, logo on dark themes (1.15.2)
+
+- With `label_style: numbers`, a chart street whose every spot collides gets its number at the first spot
+  inside the map anyway, so each street in "Top corridors" has its number; a street with no piece inside
+  the map is reported as a WARNING.
+- Dark themes: `signature.logo_dark` if set; otherwise a mono logo with transparency is drawn in the ink
+  colour, so it shows on the dark background.
+
+## Round map fitted to the streets (1.15.1)
+
+- `map_center: streets` (default) centres the circle on the middle (median) of the reported streets, so a
+  city that spreads to one side of its historic centre leaves no empty band; `places` keeps the city centre.
+- Without `map_radius_km` the radius fits the streets: `map_fit_quantile` (0.98) of their distances to the
+  centre, plus 3 %.
+- `show_boundary: false` hides the boundary outline; `legend_loc` / `legend_anchor` move the legend.
+- A corridor now tries its 8 longest pieces at 3 points each before its number is skipped.
+
+## Round map and numbered corridors (1.15.0)
+
+- `poster.map_shape: round` clips the whole map to a circle, as in the city circle posters. Centre:
+  `map_center` = `places` (first entry of `places.items`, the city centre; default), `extent`, or
+  [lon, lat]; radius `map_radius_km`, else half the shorter side of the frame. Tegucigalpa uses it with
+  the inset turned off.
+- Labels are placed after the frame is set, places first, then corridors; a label that would overlap one
+  already placed (measured on the rendered text) or fall outside the circle is skipped, and a corridor
+  tries its three longest pieces before giving up.
+- `poster.label_style: numbers` writes the corridor's rank in a small circle instead of its name; the
+  "Top corridors" chart shows the same rank next to each name, so the chart is the key. `label_list_pos`
+  adds a separate list beside the map instead. `label_style: names` keeps names on the map.
+
+## Boundaries: HDX release of 8 Dec 2026 (config only)
+
+The zones and the viewer's municipality outlines now read the whole-Honduras OCHA COD-AB file of the HDX
+release of 8 Dec 2026 (`data/HND/hnd_admin2.shp`, fields `adm2_pcode` / `adm2_name`, P-codes
+`HND.ddd.ddd`, e.g. Distrito Central `HND.008.001`, formerly `HN0801`). Its geometry was checked identical
+to version 2016-10-05 on 9 Dec 2026 (0.00 km² difference for the SPS municipalities), so the report and
+analysis polygons made from the 2016 file are kept as published and nothing is recomputed. Outputs carry
+the zone **name**, not the code, so they do not change. Tegucigalpa's viewer now also outlines the
+neighbouring municipalities within `context.clip_km`.
+
+## Zoom to the streets (1.14.3)
+
+`poster.extent: network` zooms the map to the streets reported inside the boundary, instead of the whole
+boundary (`report`). Useful where the municipality is much bigger than the city, as in the Distrito
+Central. `network_trim` (e.g. 0.005) ignores that share of the outermost streets on each side, if a few
+long rural roads stretch the frame. Tegucigalpa uses `network`; SPS keeps `report`.
+
+## Round inset and histogram spike (1.14.2)
+
+- `poster.inset.shape: round` (default) draws the zoom as a circle inside `inset.bbox`, like the city
+  circles; `radius_km` sets the radius; `shape: box` keeps the old rectangle. Lines are clipped to the
+  circle, and the same circle is outlined on the main map.
+- `poster.spike_note` / `graphs.spike_note`: a histogram bin far taller than the rest (more than 5x the
+  median bin) gets a note; `{n}` = edges in it. With sampled betweenness every dead end receives the
+  same minimum value (only trips to or from its tip use it), so the spike is the network's dead ends.
+  Check before naming them in the note; `false` turns the note off.
+
+## Viewer start (1.14.1)
+
+The viewer opens centred on the city centre, at the same zoom as before (the one that shows the
+whole area). The centre is `viewer.start.center` [lon, lat] if set, else the first entry of
+`places.items`; `viewer.start.zoom` is optional. A button under the zoom control (⤢) goes back to
+the whole area. The centre used goes into the provenance (`viewer_start`).
+
 ## Viewer
 
 One site, one data folder per city, and a **City** selector when the site holds more than one.

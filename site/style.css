@@ -39,3 +39,22 @@ body.dark .place-label { color:var(--label, #fff6e0); }
 body.dark .street-label { color:var(--street-label, #aeb6c8); }
 .label-hidden { visibility:hidden; }
 #minclass { width:100%; accent-color:var(--accent); margin:.2rem 0 .4rem; }
+/* bridges: colours come from the active theme (--bridge, --bridge-soft, --bridge-soft-text) */
+.bridge-num { display:flex; align-items:center; justify-content:center; box-sizing:border-box; border-radius:50%;
+  font-size:11px; font-weight:700; line-height:1; cursor:pointer;
+  background:var(--bridge,#5b3fa0); color:var(--map-bg,#f3ecdd); border:2px solid var(--map-bg,#f3ecdd); }
+.bridge-num.r { background:var(--map-bg,#f3ecdd); color:var(--bridge,#5b3fa0); border-color:var(--bridge,#5b3fa0);
+  box-shadow:0 0 0 2px var(--map-bg,#f3ecdd); }
+.bridge-num.o { background:var(--bridge-soft,#b897d0); color:var(--bridge-soft-text,#2b2620); }
+.bridge-num:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.bridge-key { display:flex; flex-wrap:wrap; gap:.3rem .8rem; font-size:.78rem; margin:.1rem 0 .4rem 1.4rem; }
+.bridge-key[hidden] { display:none; }
+.bridge-key .note { flex-basis:100%; margin:.1rem 0 0; }
+.bridge-key .k { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:.3rem; vertical-align:-1px; box-sizing:border-box; }
+.k-w { background:var(--bridge,#5b3fa0); }
+.k-r { border:2px solid var(--bridge,#5b3fa0); }
+.k-o { background:var(--bridge-soft,#b897d0); }
+@media (max-width: 640px) {
+  .bridge-num { font-size:12px; }
+  #panel label { padding:.2rem 0; }           /* larger tap rows for the checkboxes */
+}

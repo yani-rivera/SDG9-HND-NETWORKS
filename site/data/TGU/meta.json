@@ -16,7 +16,8 @@
    14.1058,
    -87.204
   ],
-  "zoom": null
+  "zoom": null,
+  "radius_km": 5.0
  },
  "colors": [
   "#14303c",
@@ -715,7 +716,7 @@
   "doi": "10.5281/zenodo.20818187"
  },
  "about": "Structural centrality of the street network of Tegucigalpa (Distrito Central), from the published v1 network (OpenStreetMap snapshot May 2025). Edge betweenness (sampled, k = 500) on an undirected, length-weighted graph of all OpenStreetMap highways, largest connected component. Tegucigalpa sits in a closed basin, so the network is analysed for the Distrito Central alone, without a buffer. The graph treats all streets as open, including gated communities. Values are relative within the city: compare cities by class, not by value. Potential corridors, not measured traffic.",
- "has_restricted": false,
+ "has_restricted": true,
  "themes": {
   "backbone": {
    "dark": true,
@@ -738,7 +739,10 @@
    "background": "#05070d",
    "buffer": "#232a3d",
    "label": null,
-   "street_label": null
+   "street_label": null,
+   "bridge": "#9fd3f4",
+   "bridge_soft": "#7196af",
+   "bridge_soft_text": "#05070d"
   },
   "dark": {
    "dark": true,
@@ -761,7 +765,10 @@
    "background": "#0b1020",
    "buffer": "#232a3d",
    "label": null,
-   "street_label": null
+   "street_label": null,
+   "bridge": "#ffd98a",
+   "bridge_soft": "#b69d6a",
+   "bridge_soft_text": "#0b1020"
   },
   "graphite": {
    "dark": true,
@@ -784,7 +791,10 @@
    "background": "#0b1020",
    "buffer": "#232a3d",
    "label": null,
-   "street_label": null
+   "street_label": null,
+   "bridge": "#b59ff7",
+   "bridge_soft": "#8274b6",
+   "bridge_soft_text": "#0b1020"
   },
   "devon": {
    "dark": false,
@@ -807,7 +817,10 @@
    "background": "#f3ecdd",
    "buffer": "#cfc8b8",
    "label": null,
-   "street_label": null
+   "street_label": null,
+   "bridge": "#987aba",
+   "bridge_soft": "#b39cc4",
+   "bridge_soft_text": "#2b2620"
   },
   "cream": {
    "dark": false,
@@ -830,7 +843,10 @@
    "background": "#f3ecdd",
    "buffer": "#cfc8b8",
    "label": null,
-   "street_label": null
+   "street_label": null,
+   "bridge": "#66281f",
+   "bridge_soft": "#906358",
+   "bridge_soft_text": "#f3ecdd"
   },
   "gold": {
    "dark": false,
@@ -853,7 +869,10 @@
    "background": "#f3ecdd",
    "buffer": "#cfc8b8",
    "label": null,
-   "street_label": null
+   "street_label": null,
+   "bridge": "#5f3a0b",
+   "bridge_soft": "#8b6f4a",
+   "bridge_soft_text": "#f3ecdd"
   }
  },
  "basemap": {},
@@ -1029,5 +1048,8 @@
  "default_theme": "backbone",
  "has_buffer": false,
  "boundary_label": "Distrito Central limit",
- "buffer_label": "Buffer"
+ "buffer_label": "Buffer",
+ "has_bridges": true,
+ "bridges_count": 297,
+ "bridges_top_n": 12
 }

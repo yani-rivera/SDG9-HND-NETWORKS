@@ -68,10 +68,14 @@
     if (!meta.has_restricted) $("opt-restricted").disabled = true;
 
     const map = L.map("map", { preferCanvas: true, zoomControl: true });
-    // open centred on the city centre (meta.start), at the zoom that shows the whole area
-    // (or meta.start.zoom if the config sets one); without a centre, the whole area as before
+    // open centred on the city centre (meta.start), zoomed to radius_km around it (default 5 km),
+    // or meta.start.zoom if the config sets one; without a centre, the whole area as before
     if (meta.start && meta.start.center) {
-      map.setView(meta.start.center, meta.start.zoom != null ? meta.start.zoom : map.getBoundsZoom(meta.bounds));
+      const st = meta.start;
+      const z = st.zoom != null ? st.zoom
+        : st.radius_km ? map.getBoundsZoom(L.latLng(st.center).toBounds(st.radius_km * 2000))   // the city core
+        : map.getBoundsZoom(meta.bounds);                                                       // the whole area
+      map.setView(st.center, z);
     } else {
       map.fitBounds(meta.bounds);
     }
@@ -139,7 +143,7 @@
     if (meta.has_background) fetch(base + "background.geojson").then((r) => r.json()).then((g) => { background.addData(g); background.bringToBack(); });
     const ctxStyle = () => ({ color: dark ? "#5a6585" : "#a89f8c", weight: 0.8, dashArray: "2 3", opacity: 0.9 });
     const context = L.geoJSON(null, { style: ctxStyle, onEachFeature: (f, l) => {
-      if (f.properties.label) l.bindTooltip(f.properties.label, { sticky: true, opacity: 0.85 });
+      if (f.properties.label) l.bindTooltip(() => el("span", f.properties.label), { sticky: true, opacity: 0.85 });
     } });
     if (meta.has_context) {
       fetch(base + "context.geojson").then((r) => r.json()).then((g) => context.addData(g));
@@ -193,7 +197,7 @@
     const opts = { renderer, style, onEachFeature: (f, l) => {
       l.bindPopup(() => popup(l));
       const t = label(f.properties);
-      if (t) l.bindTooltip(t, { sticky: true, direction: "top", opacity: 0.9 });
+      if (t) l.bindTooltip(() => el("span", t), { sticky: true, direction: "top", opacity: 0.9 });
     } };
     const overview = L.geoJSON(null, opts).addTo(map);
     const chunks = L.layerGroup().addTo(map);
@@ -261,7 +265,81 @@
       });
     } else { $("inter-label").style.display = "none"; $("inter").style.display = "none"; }
 
-    const restyle = () => { if (interData && interMode !== "off") showInter(); context.setStyle(ctxStyle); background.setStyle(bgStyle); overview.setStyle(style); chunks.eachLayer((l) => l.setStyle(style)); top.setStyle(() => ({ color: dark ? "#ffffff" : "#1f1410", weight: 4, opacity: 0.9 })); };
+    // bridges: one point per physical bridge (same groups and types as the bridge map),
+    // loaded the first time the layer is switched on; colours follow the active theme
+    const bridgeRenderer = L.canvas({ padding: 0.3, tolerance: 8 });   // larger tap area on phones
+    const CROSS = { w: "water", r: "a road (overpass)", o: "other (ravine, or water not in the data)" };
+    let bridgeData = null;
+    function bridgeColors() {
+      const t = meta.themes[current] || {};
+      return { s: t.bridge || hlColor, soft: t.bridge_soft || t.bridge || hlColor,
+               bg: t.background || (dark ? "#0b1020" : "#f3ecdd") };
+    }
+    function bridgeStyle(f) {
+      const p = f.properties, c = bridgeColors(), r = 3 + 7 * Math.pow(Number(p.p) || 0, 1.5);
+      if (p.x === "w") return { radius: r, color: c.bg, weight: 1, fillColor: c.s, fillOpacity: 1, opacity: 1 };
+      if (p.x === "r") return { radius: r, color: c.s, weight: 2, fillColor: c.bg, fillOpacity: 1, opacity: 1 };
+      return { radius: r * 0.8, color: c.bg, weight: 0.8, fillColor: c.soft, fillOpacity: 1, opacity: 1 };
+    }
+    function bridgePopup(f) {
+      const p = f.properties, t = el("table"); t.className = "popup-table";
+      const row = (k, v) => { const tr = el("tr"); tr.appendChild(el("td", k)); tr.appendChild(el("td", v)); t.appendChild(tr); };
+      row("Bridge", p.n || "(unnamed)");
+      row("Rank", p.k + " of " + meta.bridges_count);
+      row("Crosses", CROSS[p.x] || CROSS.o);
+      row("Length", Math.round(p.l).toLocaleString() + " m");
+      row("Route use", Number(p.b).toExponential(2));
+      if (p.z) row("Zone", p.z);
+      const d = el("div"); d.appendChild(t);
+      (Array.isArray(p.o) ? p.o : []).filter((id) => /^[0-9]+$/.test(String(id))).slice(0, 3).forEach((id) => {
+        const a = el("a", "OpenStreetMap way " + id);
+        a.href = "https://www.openstreetmap.org/way/" + encodeURIComponent(id);
+        a.target = "_blank"; a.rel = "noopener noreferrer";
+        const q = el("div"); q.appendChild(a); d.appendChild(q);
+      });
+      return d;
+    }
+    const bridgeLayer = L.geoJSON(null, {
+      pointToLayer: (f, ll) => L.circleMarker(ll, { renderer: bridgeRenderer }),
+      style: bridgeStyle,
+      onEachFeature: (f, l) => {
+        l.bindPopup(() => bridgePopup(f));
+        l.bindTooltip(() => el("span", f.properties.n || "(unnamed bridge)"), { direction: "top", opacity: 0.9 });
+      },
+    });
+    const bridgeNums = L.layerGroup();      // the top N, numbered as on the bridge map
+    function buildBridgeNums(g) {
+      g.features.filter((f) => f.properties.t === 1)
+        .sort((a, b) => b.properties.k - a.properties.k)         // rank 1 ends on top
+        .forEach((f) => {
+          const p = f.properties, [lon, lat] = f.geometry.coordinates;
+          const icon = L.divIcon({ className: "bridge-num " + (p.x === "w" ? "w" : p.x === "r" ? "r" : "o"),
+                                   html: "", iconSize: [24, 24] });
+          const m = L.marker([lat, lon], { icon, keyboard: true, title: "Bridge " + p.k, riseOnHover: true,
+                                           zIndexOffset: 1000 - p.k });
+          m.on("add", () => { const e = m.getElement(); if (e) { e.textContent = String(p.k); e.setAttribute("aria-label", "Bridge " + p.k + ": " + (p.n || "unnamed")); } });
+          m.bindPopup(() => bridgePopup(f));
+          bridgeNums.addLayer(m);
+        });
+    }
+    if (meta.has_bridges) {
+      $("bridges-text").textContent = "Bigger = more of the shortest routes cross it; numbers = the top "
+        + meta.bridges_top_n + " of " + meta.bridges_count + " bridges.";
+      $("lyr-bridges").addEventListener("change", (ev) => {
+        const on = ev.target.checked;
+        $("bridges-note").hidden = !on;
+        if (!on) { map.removeLayer(bridgeLayer); map.removeLayer(bridgeNums); return; }
+        const show = () => { bridgeLayer.addTo(map); bridgeNums.addTo(map); };
+        if (bridgeData) { show(); return; }
+        getJSON(base + "bridges.geojson").then((g) => {
+          bridgeData = g; bridgeLayer.addData(g); buildBridgeNums(g); show();
+        }).catch((err) => { ev.target.checked = false; $("bridges-note").hidden = true; console.error(err); });
+      });
+    } else {
+      $("lyr-bridges-label").style.display = "none";
+    }
+
+    const restyle = () => { bridgeLayer.setStyle(bridgeStyle); if (interData && interMode !== "off") showInter(); context.setStyle(ctxStyle); background.setStyle(bgStyle); overview.setStyle(style); chunks.eachLayer((l) => l.setStyle(style)); top.setStyle(() => ({ color: dark ? "#ffffff" : "#1f1410", weight: 4, opacity: 0.9 })); };
 
     function applyTheme(name) {
       const t = meta.themes[name];
@@ -276,6 +354,10 @@
       rs.setProperty("--map-bg", t.background || (dark ? "#0b1020" : "#f3ecdd"));
       if (t.label) rs.setProperty("--label", t.label); else rs.removeProperty("--label");
       if (t.street_label) rs.setProperty("--street-label", t.street_label); else rs.removeProperty("--street-label");
+      ["bridge", "bridge_soft", "bridge_soft_text"].forEach((k) => {
+        const v = t[k], name = "--" + k.replace(/_/g, "-");
+        if (v && /^#[0-9a-fA-F]{3,8}$/.test(v)) rs.setProperty(name, v); else rs.removeProperty(name);
+      });
       buildLegend(meta);
       restyle();
     }

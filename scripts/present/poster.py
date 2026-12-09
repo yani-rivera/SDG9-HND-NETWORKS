@@ -84,7 +84,21 @@ def _round_map(ax, ext, pc, cfg, metric_crs, bg, muted, pts=None):
     return (ctr.x, ctr.y, r)
 
 
-def _labels(ax, fig, em, flag, streets, cfg, pc, metric_crs, w_in, ink, bg, circle, num_color=None):
+def _contrast(a, b):
+    """WCAG contrast ratio between two colours (1 to 21)."""
+    from matplotlib.colors import to_rgb
+
+    def lum(c):
+        rgb = np.array(to_rgb(c))
+        lin = np.where(rgb <= 0.03928, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+        return float(0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2])
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def _labels(ax, fig, em, flag, streets, cfg, pc, metric_crs, w_in, ink, bg, circle, num_color=None,
+            num_styles=None):
+    """num_styles: optional {rank: "filled" | "ring" | "soft"} for the number circles (bridge map)."""
     import geopandas as gpd
     import matplotlib.patheffects as pe
     from shapely.geometry import Point
@@ -174,9 +188,17 @@ def _labels(ax, fig, em, flag, streets, cfg, pc, metric_crs, w_in, ink, bg, circ
                      for _, row in sub.sort_values("length_m", ascending=False).head(n_pc).iterrows()
                      for f in fr]
             nc = num_color or ink              # palette: the top class colour (the corridors' colour)
-            num_kw = dict(fontsize=w_in * 0.45 * float(pc.get("label_number_scale", 1.25)), color=nc,
+            sty = (num_styles or {}).get(rank, "ring")
+            from matplotlib.colors import to_hex as _hx, to_rgb as _rgb
+            # filled: solid disc, background digits; ring: full-colour ring and digits; soft: a solid
+            # disc in the softer colour (as the "other" dots) with whichever of ink/background reads best
+            st_ = float(pc.get("label_soft_strength", 0.7))
+            soft = _hx(np.array(_rgb(bg)) * (1 - st_) + np.array(_rgb(nc)) * st_)
+            soft_txt = max((bg, ink), key=lambda c: _contrast(c, soft))
+            fc_, tc_, ec_ = {"filled": (nc, bg, nc), "soft": (soft, soft_txt, soft)}.get(sty, (bg, nc, nc))
+            num_kw = dict(fontsize=w_in * 0.45 * float(pc.get("label_number_scale", 1.25)), color=tc_,
                           fontweight="bold", zorder=30,
-                          bbox=dict(boxstyle="circle,pad=0.3", fc=bg, ec=nc, lw=0.8))
+                          bbox=dict(boxstyle="circle,pad=0.3", fc=fc_, ec=ec_, lw=0.8 if sty != "ring" else 1.2))
             if numbers:                        # every chart street gets its number, in steps:
                 inside_ = [t for t in tries if inside(t.x, t.y)]
                 if inside_ and taken:          # forced spots ordered free-est first
@@ -232,20 +254,55 @@ def make_variants(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag
     if not variants:
         return make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs)
     for v in variants:
-        if v not in themes:
-            prov.warn(f"poster.variants: '{v}' is not in themes; skipped")
-            continue
-        t = themes[v]
-        c2 = copy.deepcopy(cfg)
-        c2["classes"]["colors"] = t["colors"]
-        if t.get("widths"):
-            c2["classes"]["widths"] = t["widths"]
-        c2["poster"]["theme"] = t.get("theme", "light")
-        for k in ("background", "ink", "muted", "buffer", "accent", "glow"):
-            c2["poster"].pop(k, None)
-            if k in t:
-                c2["poster"][k] = t[k]
-        make(e, streets, gaps, report_geom, buffer_geom, c2, out_dir, flag, prov, metric_crs, suffix=f"_{v}")
+        c2 = variant_cfg(cfg, v, prov)
+        if c2 is not None:
+            make(e, streets, gaps, report_geom, buffer_geom, c2, out_dir, flag, prov, metric_crs, suffix=f"_{v}")
+
+
+def footer(fig, cfg, w_in, ink, muted, bg, stats):
+    """Stats line, credits, signature and logo (the same on every poster of the series)."""
+    from matplotlib.colors import to_rgb
+    import textwrap
+    fs = w_in * 0.38                                   # credits font size (pt)
+    fig_h_pt = fig.get_figheight() * 72
+    # wrap the credits so they stop before the signature (about 62 % of the width)
+    width_chars = max(40, int(0.62 * w_in * 72 / (0.55 * fs)))
+    cred = textwrap.fill(" ".join(cfg.get("credits", "").split()), width=width_chars)
+    n_lines = cred.count("\n") + 1
+    fig.text(0.05, 0.01, cred, fontsize=fs, color=muted, va="bottom", linespacing=1.35)
+    stats_y = 0.01 + (n_lines * fs * 1.35 + fs * 0.9) / fig_h_pt    # the stats line sits above the credits
+    fig.text(0.05, max(0.022, stats_y), stats, fontsize=w_in * 0.45, color=ink, va="bottom")
+    sig = cfg.get("signature") or {}
+    fig.text(0.95, 0.01, f"Map: {sig.get('author', '')} · ORCID {sig.get('orcid', '')}",
+             ha="right", fontsize=w_in * 0.42, color=muted)
+    dark_bg = sum(to_rgb(bg)) / 3 < 0.5
+    logo = sig.get("logo_dark") if dark_bg and sig.get("logo_dark") else sig.get("logo")
+    if logo and os.path.exists(logo):
+        img = plt.imread(logo)
+        if dark_bg and not sig.get("logo_dark") and img.ndim == 3 and img.shape[2] == 4:
+            img = img.copy()                   # mono logo on a dark theme: draw it in the ink colour
+            img[..., :3] = to_rgb(ink)
+        lax = fig.add_axes([0.9, 0.022, 0.05, 0.03]); lax.imshow(img); lax.axis("off")
+
+
+def variant_cfg(cfg, v, prov):
+    """A copy of cfg with theme v applied (palette, widths, poster colours); None if v is unknown."""
+    import copy
+    themes = cfg.get("themes") or {}
+    if v not in themes:
+        prov.warn(f"poster.variants: '{v}' is not in themes; skipped")
+        return None
+    t = themes[v]
+    c2 = copy.deepcopy(cfg)
+    c2["classes"]["colors"] = t["colors"]
+    if t.get("widths"):
+        c2["classes"]["widths"] = t["widths"]
+    c2["poster"]["theme"] = t.get("theme", "light")
+    for k in ("background", "ink", "muted", "buffer", "accent", "glow"):
+        c2["poster"].pop(k, None)
+        if k in t:
+            c2["poster"][k] = t[k]
+    return c2
 
 
 def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, suffix=""):
@@ -272,10 +329,10 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
     fig = plt.figure(figsize=(w_in, w_in * 1.35), dpi=int(pc.get("dpi", 300)))
     fig.patch.set_facecolor(bg)
     gs = GridSpec(3, 2, figure=fig, height_ratios=[0.07, 0.68, 0.25], hspace=0.08, wspace=0.25,
-                  left=0.05, right=0.95, top=0.97, bottom=0.05)
+                  left=0.05, right=0.95, top=float(pc.get("top", 0.97)), bottom=0.05)
 
     head = fig.add_subplot(gs[0, :]); head.axis("off")
-    head.text(0.5, 0.65, cfg["area"]["title"], ha="center", va="center", fontsize=w_in * 2.4,
+    head.text(0.5, float(pc.get("title_y", 0.65)), cfg["area"]["title"], ha="center", va="center", fontsize=w_in * 2.4,
               fontweight="bold", color=INK)
     head.text(0.5, 0.15, cfg["area"].get("subtitle", ""), ha="center", va="center",
               fontsize=w_in * 0.9, color=INK)
@@ -407,20 +464,7 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
     st = prov.rec["stats"]
     stats = (f"{st.get('edges', 0):,} edges · {st.get('edges_in_report_area', 0):,} {pc.get('report_name', 'inside the boundary')} · "
              f"OSM snapshot {cfg['inputs']['osm_snapshot_date']}")
-    fig.text(0.05, 0.022, stats, fontsize=w_in * 0.45, color=INK)
-    fig.text(0.05, 0.01, cfg.get("credits", "").strip(), fontsize=w_in * 0.38, color=MUTED, wrap=True)
-    sig = cfg.get("signature") or {}
-    fig.text(0.95, 0.01, f"Map: {sig.get('author', '')} · ORCID {sig.get('orcid', '')}",
-             ha="right", fontsize=w_in * 0.42, color=MUTED)
-    from matplotlib.colors import to_rgb
-    dark_bg = sum(to_rgb(bg)) / 3 < 0.5
-    logo = sig.get("logo_dark") if dark_bg and sig.get("logo_dark") else sig.get("logo")
-    if logo and os.path.exists(logo):
-        img = plt.imread(logo)
-        if dark_bg and not sig.get("logo_dark") and img.ndim == 3 and img.shape[2] == 4:
-            img = img.copy()                   # mono logo on a dark theme: draw it in the ink colour
-            img[..., :3] = to_rgb(INK)
-        lax = fig.add_axes([0.9, 0.022, 0.05, 0.03]); lax.imshow(img); lax.axis("off")
+    footer(fig, cfg, w_in, INK, MUTED, bg, stats)
 
     for f in pc.get("formats", ["png", "pdf"]):
         p = os.path.join(out_dir, f"poster_{cfg['area']['id']}{suffix}.{f}")

@@ -86,6 +86,39 @@ Independent of the Tanaka project.
   classes in the poster, viewer and exports alike, so it is left commented out for the published v1.0.
 - SPS now uses the Tegucigalpa settings: thin widths on the dark themes and `backbone` as the default.
 
+## Bridge map (1.16.0, optional)
+
+`scripts/present/bridges.py`, run by `present.py` when the config has a `bridges:` block with
+`make: true` (example in `config/new_blocks_bridges.yaml`; `--skip bridges` leaves it out).
+
+- **What it shows:** every street faint (orientation only), the rivers, and every bridge on top in the
+  palette's top colour: a line sized by how many of the shortest routes would cross it, plus a dot (bridges
+  are tens of metres long, so on a whole-city map the line alone is a tick). The top `top_n` are numbered
+  and named in a "Top bridges" chart; a summary gives the number of bridges and the share of route use on
+  bridges carried by the top ones.
+- **One bridge = OSM pieces tagged `bridge=yes`, inside the report area, that touch (within `merge_m`)
+  and share a name or ref** (or both have none). Unnamed bridges are labelled "Unnamed bridge", numbered
+  when repeated (with the zone where there are several zones, as in the SPS metro).
+- **Same frame as the city poster:** round map, extent, centre and radius, places, legend position,
+  themes (`poster.variants` unless `bridges.variants`), footer and signature.
+- **Water:** local files only (`bridges.water`: path, layer, `where`, `kind` line/area); each needs an
+  `origin` (name, url), recorded in provenance with the file hash. HydroRIVERS (as in SDG13-HND-FLOOD)
+  or OSM water from the same .pbf both work.
+- **Outputs:** `bridges_map_<ID>_<variant>.png/pdf`; `bridge_groups_<ID>.csv` (utf-8-sig): one row per
+  physical bridge with rank, label, OSM ids, length, length-weighted and max betweenness, zone, lon/lat.
+  `bridges_<ID>.csv` (every bridge piece) is unchanged.
+- **What each bridge crosses** (`crosses` in `bridge_groups_<ID>.csv`): `water` = within `water_tol_m`
+  (150 m; HydroRIVERS lines come from ~500 m cells, so the tolerance is generous) of a water feature;
+  `road` = a street that is not a bridge crosses under it (an overpass); `other` = neither (a ravine, or a
+  canal or creek missing from the water data). On the map: filled dot = over water, ring = over a road,
+  smaller soft dot = other; the numbered circles use the same code (filled, ring, soft ring). The summary
+  counts each kind. Without a water layer nothing can be "over water" (a WARNING says so).
+- Rivers are drawn wider for larger rivers (`water_size_field`, HydroRIVERS `UPLAND_SKM`, log scale).
+- `bridges.credits_extra` is added to `credits:` in the bridge map footer (e.g. the HydroRIVERS credit).
+- Footer (all posters): the credits wrap before the signature and the stats line moves up to make room.
+- Shares code with the poster: `poster.variant_cfg` (themes), `poster.footer` (stats, credits,
+  signature, logo), the round frame and the numbering.
+
 ## Numbers in steps, never under a place name (1.15.8)
 
 Each corridor number tries, in order: (1) a free spot along its street; (2) the same spots with the

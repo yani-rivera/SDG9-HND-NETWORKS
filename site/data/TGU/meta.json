@@ -787,7 +787,7 @@
    "street_label": null
   },
   "devon": {
-   "dark": true,
+   "dark": false,
    "colors": [
     "#273b49",
     "#3d537a",
@@ -804,8 +804,8 @@
     0.9,
     1.4
    ],
-   "background": "#0b1020",
-   "buffer": "#232a3d",
+   "background": "#f3ecdd",
+   "buffer": "#cfc8b8",
    "label": null,
    "street_label": null
   },

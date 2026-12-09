@@ -1,0 +1,47 @@
+# new_blocks_1.16.1.yaml — blocks to add to ANY config/present_<CITY>.yaml (SDG9-HND-NETWORKS 1.16.1).
+# Not tied to a city: paste A inside your poster: block, and B at the top level (e.g. just above viewer:).
+# Optional keys show their default value; delete a line to keep the default.
+
+# --- A. inside poster: (new keys) -----------------------------------------------------------------
+poster:
+  top: 0.97                                          # where the layout starts; lower = more room above the title
+  title_y: 0.65                                      # title height in the header; lower = further down
+  label_soft_strength: 0.7                           # "soft" number discs (bridge map sets this itself)
+
+# --- B. top level (whole block; replaces any older bridges: block) -------------------------------
+bridges:                                             # bridge map; delete the block or make: false to skip
+  make: true
+  # title: "TO FILL IN"                              # default: area.title
+  subtitle: "Bridges and the routes that cross them"
+  how_to_read: >-
+    Every bridge in the street network, drawn by how many of the shortest routes across the city
+    would cross it. The numbered ones carry the most. Routes are measured by distance, not travel
+    time or traffic.
+  # variants: [backbone, cream]                      # default: poster.variants
+  top_n: 12                                          # numbered on the map and named in the chart
+  merge_m: 30                                        # pieces this close, with the same name, are one bridge
+  # background and bridges
+  street_strength: 0.40                              # other streets: share of the text colour in the background
+  street_width: 0.25
+  bridge_widths: [1.2, 5.0]
+  dot_sizes: [6, 90]
+  # bridge colour (taken from the theme's palette)
+  bridge_color: auto                                 # auto, or a fixed colour, e.g. "#5B2A86"
+  min_contrast: 3.0                                  # against the background (3:1 = map symbols)
+  lightness_range: [0.18, 0.85]                      # skip near-black / near-white palette ends; [0.18, 1.0] keeps near-white on dark
+  min_saturation: 0.45                               # only if a colour has to be adjusted
+  other_strength: 0.7                                # "other" bridges: dots and numbers, softer
+  # water
+  water_color: auto                                  # auto = a muted blue for the theme
+  water_width: 1.5
+  water_size_field: none                             # OSM has no river size: one width (HydroRIVERS: UPLAND_SKM)
+  water_tol_m: 25                                    # bridge this close to water = "over water" (HydroRIVERS: 150)
+  water:
+    - path: data/HND/waterways_260619.geojsonseq     # osmium tags-filter + export from the same .pbf
+      kind: line
+      origin:
+        name: OpenStreetMap waterways (river, stream, canal, drain), Geofabrik honduras-260619.osm.pbf
+        url: https://download.geofabrik.de/central-america/honduras.html
+        obtained: 2026-06-20
+        license: ODbL 1.0, © OpenStreetMap contributors
+  credits_extra: ""                                  # water is already in credits: (same OSM snapshot)

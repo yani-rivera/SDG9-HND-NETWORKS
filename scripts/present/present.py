@@ -19,6 +19,7 @@ import intersections as X   # noqa: E402
 import load                 # noqa: E402
 import palette              # noqa: E402
 import poster               # noqa: E402
+import bridges                      # noqa: E402
 import streets as S         # noqa: E402
 import viewer               # noqa: E402
 from prov import Provenance  # noqa: E402
@@ -28,7 +29,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", required=True)
     ap.add_argument("--skip", nargs="*", default=[],
-                    choices=["enrich", "graphs", "poster", "viewer", "export"],
+                    choices=["enrich", "graphs", "poster", "bridges", "viewer", "export"],
                     help="steps to skip (for quick iterations)")
     ap.add_argument("--site", default=None,
                     help="shared viewer folder: add this city to it (city switch); default <output>/viewer")
@@ -72,6 +73,9 @@ def main():
     if "poster" not in a.skip and C.section(cfg, "poster"):
         print("[5/7] poster")
         poster.make_variants(e, st, gp, report, buffer, cfg, out, flag, prov, crs)
+    if "bridges" not in a.skip and (cfg.get("bridges") or {}).get("make"):
+        print("      bridge map")                    # optional: only with a bridges: block, make: true
+        bridges.make_variants(e, report, buffer, cfg, out, flag, prov, crs)
     if "viewer" not in a.skip and C.section(cfg, "viewer"):
         print("[6/7] viewer")
         viewer.make(e, report, buffer, cfg, out, flag, prov, crs, xi)

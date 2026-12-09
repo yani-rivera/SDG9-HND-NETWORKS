@@ -1,0 +1,246 @@
+# present_TEMPLATE.yaml — presentation stage template for a new city (SDG9-HND-NETWORKS 1.16.1).
+# 1. Copy to config/present_<CITY_ID>.yaml and replace every "TO FILL IN" and <CITY_ID>.
+# 2. Run from the project root:
+#      python scripts/present/present.py --config config/present_<CITY_ID>.yaml
+# Change this file, not the code. Paths are relative to the project root.
+# Optional keys show their default value; delete a line to keep the default.
+
+area:
+  id: <CITY_ID>                                      # e.g. TGU, SPS_METRO; used in every file name
+  title: "TO FILL IN"                                # poster title, e.g. "TEGUCIGALPA"
+  subtitle: "TO FILL IN · street network centrality"
+  report_boundary: data/<CITY_ID>/<CITY_ID>.geojson          # results reported inside this
+  analysis_boundary: data/<CITY_ID>/<CITY_ID>_BUF.geojson    # computed area (shown greyed)
+  metric_crs: EPSG:32616                             # UTM 16N covers Honduras
+  boundaries_source: "TO FILL IN: dataset, publisher, version/date, licence"
+  zones:                                             # optional: report by municipality; delete for one zone
+    path: data/HND/hnd_admin2.shp                    # OCHA COD-AB adm2, whole Honduras
+    layer: null
+    id_field: adm2_pcode
+    name_field: adm2_name
+    keep: ["TO FILL IN"]                             # P-codes, e.g. "HND.008.001"
+
+inputs:
+  network_dir: data/<CITY_ID>/network/<CITY_ID>_BUF
+  label: <CITY_ID>_BUF
+  metric: edge_betweenness_centrality
+  rank: edge_betweenness_rank
+  class_field: fclass
+  osm_snapshot_date: 2026-06-19                      # same snapshot as the network stage
+  osm_source: "Geofabrik honduras-260619.osm.pbf"
+
+enrich:                                              # tags the network stage did not keep, joined by osm_id
+  source_osm: data/<CITY_ID>/osm/<CITY_ID>_BUF.osm
+  way_tags: [maxspeed, surface, lanes, access, highway, junction]
+  node_filter:                                       # nodes that close a street (gated communities)
+    barrier: [gate, lift_gate, swing_gate, sliding_gate, entrance]
+  output: way_tags_<CITY_ID>_BUF.csv
+
+palettes:
+  library: catalogs/palettes_custom.yaml
+
+classes:
+  n: 6
+  log: true                                          # betweenness is very skewed
+  # colours run from LOWEST to HIGHEST; used only when no themes are defined below
+  colors: ["#d8d0bf", "#e6c36a", "#e09a3e", "#c4622d", "#8c3b2b", "#3d1f1a"]
+  widths: [0.15, 0.3, 0.5, 0.8, 1.2, 1.8]
+  # quantiles: [0.5, 0.75, 0.9, 0.97, 0.995]         # optional: top class = busiest 0.5 % only
+
+themes:                                              # keep the ones you use; list them in poster.variants
+  default: backbone                                  # the viewer starts in this one
+  backbone:
+    theme: dark
+    background: "#05070d"
+    colors: ["#14303c", "#1d5068", "#2a77a0", "#4ea6dc", "#9fd3f4", "#f4f0fb"]
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  cream:
+    colors: ["#e3bd5f", "#dc9136", "#c4602a", "#9c3f26", "#66281f", "#2e1714"]
+  dark:
+    theme: dark
+    colors: ["#22395e", "#2f5d91", "#4c8bc0", "#8cc4e0", "#f2a93b", "#ffd98a"]
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  graphite:
+    theme: dark
+    colors: ["#183a42", "#22616b", "#2f8692", "#5bb0ba", "#b59ff7", "#e2d4ff"]
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  devon:
+    theme: light
+    colors: {spec: crameri:devon, ramp_range: [0.15, 0.8]}
+    widths: [0.15, 0.25, 0.4, 0.6, 0.9, 1.4]
+  gold:
+    colors: ["#e9c25e", "#d39a34", "#b3771d", "#8a5612", "#5f3a0b", "#352006"]
+
+streets:
+  report_area_only: true
+  min_length_m: 500                                  # ignore very short named pieces
+  top_share: 0.01                                    # "top edges" = top 1 % by betweenness
+
+intersections:
+  make: true
+  merge_radius_m: 15
+  hotspot_top_share: 0.10
+  node_id_field: null                                # auto-detect
+  node_metric: null                                  # auto-detect
+
+gaps:
+  attributes: [name, ref]
+  tags: [maxspeed, surface, lanes]
+  dead_ends: true
+  intersection_density: true
+
+graphs:
+  formats: [png, svg]
+  csv_alongside: true
+  top_n: 15
+
+poster:
+  make: true
+  variants: [backbone, cream]                        # one poster (and bridge map) per theme
+  width_in: 18
+  dpi: 300
+  formats: [png, pdf]
+  # header
+  top: 0.97                                          # where the layout starts; lower = more room above the title
+  title_y: 0.65                                      # title height in the header; lower = further down
+  how_to_read: >-                                    # one line under the subtitle; false = none
+    This map highlights each street by how many of the shortest routes across the city
+    would pass along it. The strongest lines are the corridors. Routes are measured by
+    distance, not travel time or traffic.
+  how_to_read_y: -0.12
+  # lines
+  style: lines                                       # lines = crisp; glow = old look with halos on dark
+  glow_from_class: 3
+  fade: 0.55                                         # lowest class blended 55 % toward the background
+  line_scale: 0.7
+  # frame
+  extent: network                                    # network | report | analysis | [lon_min, lat_min, lon_max, lat_max]
+  network_trim: 0.0
+  map_shape: round                                   # round | box
+  map_center: streets                                # streets | places | extent | [lon, lat]
+  map_fit_quantile: 0.98
+  # map_radius_km: 15                                # optional fixed radius instead of the fit
+  ring_alpha: 0.5
+  show_boundary: false
+  # numbers and chart
+  graph_top_n: 12
+  label_top_n: 12
+  label_style: numbers                               # numbers (chart is the key) | names
+  label_number_scale: 1.25
+  label_number_halo: 4
+  label_soft_strength: 0.7                           # "soft" number discs (bridge map sets this itself)
+  spike_note: "{n:,} edges share one value"          # false = no note
+  # legend
+  legend_scale: 1.1
+  legend_loc: "lower left"
+  legend_anchor: [-0.08, -0.06]
+  # inset:                                           # optional closer look (lon/lat bbox)
+  #   bbox: [lon_min, lat_min, lon_max, lat_max]
+  #   position: [0.0, 0.62, 0.36, 0.36]
+  #   line_scale: 0.8
+  #   shape: round
+  #   title: "TO FILL IN"
+
+bridges:                                             # bridge map; delete the block or make: false to skip
+  make: true
+  # title: "TO FILL IN"                              # default: area.title
+  subtitle: "Bridges and the routes that cross them"
+  how_to_read: >-
+    Every bridge in the street network, drawn by how many of the shortest routes across the city
+    would cross it. The numbered ones carry the most. Routes are measured by distance, not travel
+    time or traffic.
+  # variants: [backbone, cream]                      # default: poster.variants
+  top_n: 12                                          # numbered on the map and named in the chart
+  merge_m: 30                                        # pieces this close, with the same name, are one bridge
+  # background and bridges
+  street_strength: 0.40                              # other streets: share of the text colour in the background
+  street_width: 0.25
+  bridge_widths: [1.2, 5.0]
+  dot_sizes: [6, 90]
+  # bridge colour (taken from the theme's palette)
+  bridge_color: auto                                 # auto, or a fixed colour, e.g. "#5B2A86"
+  min_contrast: 3.0                                  # against the background (3:1 = map symbols)
+  lightness_range: [0.18, 0.85]                      # skip near-black / near-white palette ends; [0.18, 1.0] keeps near-white on dark
+  min_saturation: 0.45                               # only if a colour has to be adjusted
+  other_strength: 0.7                                # "other" bridges: dots and numbers, softer
+  # water
+  water_color: auto                                  # auto = a muted blue for the theme
+  water_width: 1.5
+  water_size_field: none                             # OSM has no river size: one width (HydroRIVERS: UPLAND_SKM)
+  water_tol_m: 25                                    # bridge this close to water = "over water" (HydroRIVERS: 150)
+  water:
+    - path: data/HND/waterways_260619.geojsonseq     # osmium tags-filter + export from the same .pbf
+      kind: line
+      origin:
+        name: OpenStreetMap waterways (river, stream, canal, drain), Geofabrik honduras-260619.osm.pbf
+        url: https://download.geofabrik.de/central-america/honduras.html
+        obtained: 2026-06-20
+        license: ODbL 1.0, © OpenStreetMap contributors
+  credits_extra: ""                                  # water is already in credits: (same OSM snapshot)
+
+viewer:
+  make: true
+  site_dir: site                                     # shared site with the city switch
+  themes: [backbone, cream]
+  basemap: none                                      # none | osm | {url, attribution, dark_url}
+  start: {}                                          # optional: {center: [lon, lat], zoom: 12}
+  coord_decimals: 5
+  overview:
+    min_quantile: 0.90
+    plus_classes: [motorway, trunk, primary, secondary, motorway_link, trunk_link, primary_link]
+  chunks:
+    grid_km: 2
+    min_zoom: 14
+  background:
+    make: true
+    simplify_m: 10
+    decimals: 4
+  context:
+    path: data/HND/hnd_admin2.shp
+    layer: null
+    label_field: adm2_name
+    name: "Municipalities"
+    simplify_m: 50
+    clip_km: 15
+  street_labels:
+    top_n: 30
+    min_zoom: 13
+  show_top_n: 100
+  max_overview_mb: 3
+  cite_from: null                                    # CITATION.cff path if present; else cite: below
+  about: >
+    TO FILL IN: what the map shows, the area and buffer, k for the sampled betweenness,
+    and that all streets are treated as open (gated communities included).
+
+cite:
+  authors: "Yanira A Rivera"
+  title: "TO FILL IN street network centrality"
+  version: "1.0"
+  doi: null                                          # fill in after the Zenodo record is published
+
+places:
+  on_poster: true
+  source: "TO FILL IN: where the town-centre coordinates come from"
+  items:                                             # first entry = city centre
+    - {name: "TO FILL IN", lon: 0.0, lat: 0.0}
+
+export:
+  edge_id: "{osm_id}_{u}_{v}_{key}"
+  flag_column: in_report_area
+  csv_encoding: utf-8-sig
+
+signature:
+  author: "Yanira A Rivera"
+  orcid: "0000-0003-3309-5256"
+  logo: assets/logo_mono.png
+  # logo_dark: assets/logo_light.png
+
+credits: >
+  Road and water data © OpenStreetMap contributors (ODbL 1.0), snapshot 2026-06-19.
+  Boundaries: TO FILL IN.
+
+output:
+  dir: output/present_<CITY_ID>
+
+provenance:
+  output: provenance_<CITY_ID>.json

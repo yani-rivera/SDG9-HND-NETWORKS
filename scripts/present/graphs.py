@@ -52,7 +52,7 @@ def _style(ax):
     ax.tick_params(colors=T["ink"], labelsize=8)
 
 
-def lollipop(ax, streets, top_n=15, numbered=False, on_map=None):
+def lollipop(ax, streets, top_n=15, numbered=False, on_map=None, what="corridors"):
     """numbered: add each street's rank, the numbers used on the map (label_style: numbers).
     on_map: ranks that have a number on the map; the others are marked '(off map)'."""
     d = streets.head(top_n).iloc[::-1]
@@ -65,7 +65,7 @@ def lollipop(ax, streets, top_n=15, numbered=False, on_map=None):
                  for i, name in enumerate(names)]   # rank at the axis, next to the bar
     ax.set_yticks(y, names, fontsize=8)
     ax.set_xlabel("Length-weighted edge betweenness (normalized)", fontsize=8, color=T["ink"])
-    ax.set_title(f"Top {len(d)} corridors", fontsize=10, color=T["ink"], loc="left")
+    ax.set_title(f"Top {len(d)} {what}", fontsize=10, color=T["ink"], loc="left")
     _style(ax)
 
 

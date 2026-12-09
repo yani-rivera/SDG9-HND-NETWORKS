@@ -1,5 +1,5 @@
 {
- "title": "SAN PEDRO SULA METRO",
+ "title": "SAN PEDRO SULA METROPOLITAN AREA",
  "subtitle": "San Pedro Sula · Choloma · La Lima · Villanueva · street network centrality",
  "bounds": [
   [
@@ -3656,7 +3656,7 @@
   ]
  },
  "snapshot": "2026-06-19",
- "credits": "Road data © OpenStreetMap contributors (ODbL 1.0), snapshot 2026-06-19. Boundaries: Honduras administrative level 0-2 boundaries (COD-AB), dataset version 01, OCHA / HDX (source SINIT/SEPLAN), CC BY-IGO.",
+ "credits": "Road and water data  © OpenStreetMap contributors (ODbL 1.0), snapshot 2026-06-19. Boundaries: Honduras administrative level 0-2 boundaries (COD-AB), dataset version 01, OCHA / HDX (source SINIT/SEPLAN), CC BY-IGO.",
  "author": "Yanira A Rivera",
  "orcid": "0000-0003-3309-5256",
  "logo": "logo.png",
@@ -3739,7 +3739,7 @@
    "street_label": null
   },
   "devon": {
-   "dark": true,
+   "dark": false,
    "colors": [
     "#273b49",
     "#3d537a",
@@ -3756,8 +3756,8 @@
     0.9,
     1.4
    ],
-   "background": "#0b1020",
-   "buffer": "#232a3d",
+   "background": "#f3ecdd",
+   "buffer": "#cfc8b8",
    "label": null,
    "street_label": null
   },

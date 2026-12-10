@@ -124,8 +124,8 @@ def _host(url):
 
 def _start_view(cfg, vc, min_zoom, prov):
     """Where the map is centred when it opens: viewer.start.center [lon, lat], else the first entry
-    of places.items (the city centre); else null (whole area, as before). The zoom stays the one
-    that shows the whole area unless viewer.start.zoom is set."""
+    of places.items (the city centre); else null (whole area, as before). Zoom: viewer.start.zoom if
+    set, else the zoom that fits viewer.start.radius_km around the centre (default 5)."""
     st = vc.get("start") or {}
     if st.get("center"):
         lon, lat = map(float, st["center"])
@@ -139,8 +139,34 @@ def _start_view(cfg, vc, min_zoom, prov):
     if not (-180 <= lon <= 180 and -90 <= lat <= 90):
         raise SystemExit(f"viewer start: lon/lat out of range: {lon}, {lat} (from {src}; [lon, lat] order)")
     z = int(st["zoom"]) if st.get("zoom") is not None else None
-    prov.stat("viewer_start", {"center_lonlat": [lon, lat], "zoom": z, "from": src})
-    return {"center": [lat, lon], "zoom": z}
+    # opening view: the zoom that fits a circle of radius_km around the centre (default 5 km,
+    # the city core); radius_km: null = the whole area as before; zoom wins when set
+    rk = st.get("radius_km", 5)
+    rk = float(rk) if rk is not None else None
+    if rk is not None and rk <= 0:
+        raise SystemExit(f"viewer.start.radius_km must be > 0 (got {rk}); null = whole area")
+    prov.stat("viewer_start", {"center_lonlat": [lon, lat], "zoom": z, "radius_km": rk, "from": src})
+    return {"center": [lat, lon], "zoom": z, "radius_km": rk}
+
+
+def _bridge_colors(cfg, theme_colors, th):
+    """bridge, bridge_soft and bridge_soft_text for one theme, as on the bridge map."""
+    import copy
+    import bridges as _b
+    import poster as _p
+    from matplotlib.colors import to_hex
+    if isinstance(theme_colors, (list, tuple)):
+        cl = list(theme_colors)
+    else:                                   # a palette spec ({spec: ...}): resolve it like the poster
+        c2 = copy.deepcopy(cfg)
+        c2.setdefault("classes", {})["colors"] = theme_colors
+        cl = list(classes.colors(c2)[0])
+    bc = cfg.get("bridges") or {}
+    bg, ink = th["background"], th["ink"]
+    strong = _b.strong_color(cl, bg, ink, bc)
+    soft = _b.mix(bg, strong, float(bc.get("other_strength", 0.7)))
+    soft_txt = max((bg, ink), key=lambda c: _p._contrast(c, soft))
+    return {"bridge": to_hex(strong), "bridge_soft": to_hex(soft), "bridge_soft_text": to_hex(soft_txt)}
 
 
 def _themes(cfg, cols, wid):
@@ -153,19 +179,76 @@ def _themes(cfg, cols, wid):
         if n in t:
             import poster as _p
             pc = {"theme": t[n].get("theme", "light")}
-            pc.update({k: t[n][k] for k in ("background", "buffer") if k in t[n]})
+            pc.update({k: t[n][k] for k in ("background", "buffer", "ink") if k in t[n]})
             th = _p.theme(pc)
             cl = t[n]["colors"]
+            br = _bridge_colors(cfg, cl, th)
             out[n] = {"dark": t[n].get("theme") == "dark", "colors": cl,
                       "widths": t[n].get("widths") or wid,
                       "background": th["background"], "buffer": th["buffer"],
                       # labels stay neutral (ink) so they don't read as streets; override per theme if needed
                       "label": t[n].get("label_color"),
-                      "street_label": t[n].get("street_label_color")}
+                      "street_label": t[n].get("street_label_color"), **br}
     if not out:
         out["default"] = {"dark": (cfg.get("poster") or {}).get("theme") == "dark",
                           "colors": cols, "widths": wid}
     return out
+
+
+class _QuietProv:
+    """Forwards warnings only: the bridge map already records the water inputs and stats."""
+    def __init__(self, prov):
+        self._p = prov
+        self.rec = {}
+
+    def warn(self, msg):
+        self._p.warn(msg)
+
+    def input(self, *a, **k):
+        pass
+
+    def stat(self, *a, **k):
+        pass
+
+
+def _bridges(e, cfg, flag, prov, metric_crs, buffer_geom, ddir, nd):
+    """bridges.geojson: one point per physical bridge (same grouping and crossing types as the
+    bridge map), sorted so the strongest draw last. Needs bridges.make; viewer.bridges: false turns
+    it off. Returns (count, top_n) or None."""
+    bc = cfg.get("bridges") or {}
+    if not bc.get("make") or (cfg.get("viewer") or {}).get("bridges", True) is False:
+        return None
+    import bridges as _b
+    pieces, table = _b.group_bridges(e, cfg, flag, metric_crs, float(bc.get("merge_m", 30)))
+    if table.empty:
+        return None
+    region = gpd.GeoSeries([buffer_geom], crs=metric_crs).to_crs(4326)
+    water = _b.load_water(bc.get("water"), region, metric_crs, _QuietProv(prov))
+    table = _b.classify_crossings(pieces, table, e.to_crs(metric_crs), water,
+                                  float(bc.get("water_tol_m", 150)))
+    top_n = int(bc.get("top_n", 12))
+    pct = np.log10(table["btw_length_weighted"].clip(lower=1e-12)).rank(pct=True).fillna(0)
+    has_ids = "osm_id" in pieces.columns
+    has_zone = "zone" in pieces.columns and pieces["zone"].nunique() > 1
+    order = {"o": 0, "r": 1, "w": 2}
+    feats = []
+    for r, p_ in zip(table.itertuples(index=False), pct.values):
+        x = {"water": "w", "road": "r"}.get(str(r.crosses), "o")
+        props = {"k": int(r.rank), "n": str(r.street), "x": x, "l": round(float(r.length_m), 1),
+                 "b": float(r.btw_length_weighted), "p": round(float(p_), 4)}
+        if int(r.rank) <= top_n:
+            props["t"] = 1
+        if has_ids:
+            props["o"] = [i for i in str(r.osm_ids).split(";") if i.isdigit()][:5]
+        if has_zone and str(r.zone) != "outside zones":
+            props["z"] = str(r.zone)
+        feats.append({"type": "Feature", "properties": props,
+                      "geometry": {"type": "Point", "coordinates": [round(float(r.lon), nd), round(float(r.lat), nd)]}})
+    feats.sort(key=lambda f: (order[f["properties"]["x"]], f["properties"]["p"]))
+    p = os.path.join(ddir, "bridges.geojson")
+    _write_geojson(p, feats)
+    prov.stat("viewer_bridges", {"points": len(feats), "kb": round(os.path.getsize(p) / 1e3, 1)})
+    return len(feats), top_n
 
 
 def make(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, inter=None):
@@ -302,6 +385,9 @@ def make(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, inte
         has_inter = True
         prov.stat("viewer_intersections", {"points": len(feats), "mb": round(os.path.getsize(p_) / 1e6, 2)})
 
+    # bridges: one point per physical bridge, loaded when the layer is switched on
+    br_info = _bridges(e, cfg, flag, prov, metric_crs, buffer_geom, ddir, nd)
+
     # top N and boundaries
     top = w.nsmallest(int(vc.get("show_top_n", 100)), rk)
     _write_geojson(os.path.join(ddir, "top.geojson"), _features(top, nd, m, rk, cls, flag))
@@ -344,6 +430,9 @@ def make(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, inte
         "has_buffer": bool(has_buffer),
         "boundary_label": vc.get("boundary_label", "Metro boundary"),
         "buffer_label": vc.get("buffer_label", "Buffer"),
+        "has_bridges": br_info is not None,
+        "bridges_count": br_info[0] if br_info else 0,
+        "bridges_top_n": br_info[1] if br_info else 0,
     }
     with open(os.path.join(ddir, "meta.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, ensure_ascii=False, indent=1)

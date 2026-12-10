@@ -39,6 +39,13 @@
       <label id="lyr-buffer-label"><input type="checkbox" id="lyr-buffer" checked> Buffer</label>
       <label><input type="checkbox" id="lyr-top"> Top 100 edges</label>
       <label id="lyr-context-label"><input type="checkbox" id="lyr-context"> Municipalities</label>
+      <label id="lyr-bridges-label"><input type="checkbox" id="lyr-bridges" aria-describedby="bridges-note"> Bridges, by route use</label>
+      <div id="bridges-note" class="bridge-key" hidden>
+        <span><i class="k k-w"></i>over water</span>
+        <span><i class="k k-r"></i>over a road</span>
+        <span><i class="k k-o"></i>other</span>
+        <p class="note" id="bridges-text"></p>
+      </div>
       <label for="inter" id="inter-label">Intersections</label>
       <select id="inter">
         <option value="off">Off</option>

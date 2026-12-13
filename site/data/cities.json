@@ -9,6 +9,16 @@
    "id": "TGU",
    "name": "Tegucigalpa",
    "img_hosts": []
+  },
+  {
+   "id": "CMY",
+   "name": "COMAYAGUA",
+   "img_hosts": []
+  },
+  {
+   "id": "CEB",
+   "name": "LA CEIBA",
+   "img_hosts": []
   }
  ]
 }

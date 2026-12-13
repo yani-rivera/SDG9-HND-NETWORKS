@@ -138,6 +138,12 @@
 
     // street name on hover (text only; the popup has the details)
     const label = (p) => p.n || p.r || "";
+    // sea / lakes: own pane under every street layer, so it never covers a road
+    map.createPane("sea"); map.getPane("sea").style.zIndex = 250;
+    const seaCol = () => (meta.sea_colors || {})[dark ? "dark" : "light"] || (dark ? "#0e1622" : "#dfe4e2");
+    const seaStyle = () => ({ stroke: false, fillColor: seaCol(), fillOpacity: 1, interactive: false });
+    const sea = L.geoJSON(null, { pane: "sea", renderer: L.canvas({ pane: "sea" }), interactive: false, style: seaStyle }).addTo(map);
+    if (meta.has_sea) fetch(base + "sea.geojson").then((r) => r.json()).then((g) => sea.addData(g));
     const bgStyle = () => ({ color: dark ? "#26324e" : "#d6cdb9", weight: 0.6, opacity: 1, interactive: false });
     const background = L.geoJSON(null, { renderer, interactive: false, style: bgStyle }).addTo(map);
     if (meta.has_background) fetch(base + "background.geojson").then((r) => r.json()).then((g) => { background.addData(g); background.bringToBack(); });
@@ -269,6 +275,9 @@
     // loaded the first time the layer is switched on; colours follow the active theme
     const bridgeRenderer = L.canvas({ padding: 0.3, tolerance: 8 });   // larger tap area on phones
     const CROSS = { w: "water", r: "a road (overpass)", o: "other (ravine, or water not in the data)" };
+    // where the bridge's name comes from (bridge_names.py); unknown codes are not shown
+    const NAME_FROM = { "correction": "author's correction (local knowledge)", "bridge:name": "OpenStreetMap (bridge:name)",
+                        "osm_name": "OpenStreetMap", "fallback": "no bridge name in the data; street shown" };
     let bridgeData = null;
     function bridgeColors() {
       const t = meta.themes[current] || {};
@@ -285,6 +294,8 @@
       const p = f.properties, t = el("table"); t.className = "popup-table";
       const row = (k, v) => { const tr = el("tr"); tr.appendChild(el("td", k)); tr.appendChild(el("td", v)); t.appendChild(tr); };
       row("Bridge", p.n || "(unnamed)");
+      if (typeof p.on === "string" && p.on) row("Street in OSM", p.on);
+      if (Object.prototype.hasOwnProperty.call(NAME_FROM, p.ns)) row("Name from", NAME_FROM[p.ns]);
       row("Rank", p.k + " of " + meta.bridges_count);
       row("Crosses", CROSS[p.x] || CROSS.o);
       row("Length", Math.round(p.l).toLocaleString() + " m");
@@ -339,7 +350,7 @@
       $("lyr-bridges-label").style.display = "none";
     }
 
-    const restyle = () => { bridgeLayer.setStyle(bridgeStyle); if (interData && interMode !== "off") showInter(); context.setStyle(ctxStyle); background.setStyle(bgStyle); overview.setStyle(style); chunks.eachLayer((l) => l.setStyle(style)); top.setStyle(() => ({ color: dark ? "#ffffff" : "#1f1410", weight: 4, opacity: 0.9 })); };
+    const restyle = () => { bridgeLayer.setStyle(bridgeStyle); if (interData && interMode !== "off") showInter(); context.setStyle(ctxStyle); background.setStyle(bgStyle); sea.setStyle(seaStyle); overview.setStyle(style); chunks.eachLayer((l) => l.setStyle(style)); top.setStyle(() => ({ color: dark ? "#ffffff" : "#1f1410", weight: 4, opacity: 0.9 })); };
 
     function applyTheme(name) {
       const t = meta.themes[name];

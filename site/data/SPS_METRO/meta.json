@@ -3664,11 +3664,11 @@
  "cite": {
   "authors": "Yanira A Rivera",
   "title": "San Pedro Sula metro street network centrality",
-  "version": "1.0",
+  "version": "1.1",
   "doi": null
  },
- "about": "Structural centrality of the street network of the San Pedro Sula metropolitan area (San Pedro Sula, Choloma, La Lima, Villanueva), computed on the whole metro plus a 5 km buffer so that links between municipalities count. Edge betweenness (sampled, k = 2000) on an undirected, length-weighted graph of all OpenStreetMap highways. The graph treats all streets as open, including gated communities. Potential corridors, not measured traffic.",
- "has_restricted": true,
+ "about": "Structural centrality of the street network of the San Pedro Sula metropolitan area (San Pedro Sula, Choloma, La Lima, Villanueva), computed on the whole metro plus a 5 km buffer so that links between municipalities count. Edge betweenness (sampled, k = 2000) on an undirected, length-weighted graph of drivable OpenStreetMap streets (footways, paths and steps excluded). The graph treats all streets as open, including gated communities. Potential corridors, not measured traffic.",
+ "has_restricted": false,
  "themes": {
   "backbone": {
    "dark": true,
@@ -3830,6 +3830,11 @@
  "basemap": {},
  "has_background": true,
  "has_context": true,
+ "has_sea": false,
+ "sea_colors": {
+  "light": "#dfe4e2",
+  "dark": "#0e1622"
+ },
  "has_intersections": true,
  "street_labels": [
   {

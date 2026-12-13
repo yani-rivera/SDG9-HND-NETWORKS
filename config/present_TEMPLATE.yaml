@@ -1,4 +1,4 @@
-# present_TEMPLATE.yaml — presentation stage template for a new city (SDG9-HND-NETWORKS 1.16.1).
+# present_TEMPLATE.yaml — presentation stage template for a new city (SDG9-HND-NETWORKS 1.17.0).
 # 1. Copy to config/present_<CITY_ID>.yaml and replace every "TO FILL IN" and <CITY_ID>.
 # 2. Run from the project root:
 #      python scripts/present/present.py --config config/present_<CITY_ID>.yaml
@@ -21,8 +21,8 @@ area:
     keep: ["TO FILL IN"]                             # P-codes, e.g. "HND.008.001"
 
 inputs:
-  network_dir: data/<CITY_ID>/network/<CITY_ID>_BUF
-  label: <CITY_ID>_BUF
+  network_dir: data/<CITY_ID>/network                # output.network_dir of the extract config
+  label: <CITY_ID>                                   # osm_edges_<CITY_ID>.gpkg, osm_nodes_<CITY_ID>.gpkg
   metric: edge_betweenness_centrality
   rank: edge_betweenness_rank
   class_field: fclass
@@ -30,11 +30,11 @@ inputs:
   osm_source: "Geofabrik honduras-260619.osm.pbf"
 
 enrich:                                              # tags the network stage did not keep, joined by osm_id
-  source_osm: data/<CITY_ID>/osm/<CITY_ID>_BUF.osm
+  source_osm: OSM/osmnode/<CITY_ID>.osm              # where stage 0 wrote the roads XML
   way_tags: [maxspeed, surface, lanes, access, highway, junction]
   node_filter:                                       # nodes that close a street (gated communities)
     barrier: [gate, lift_gate, swing_gate, sliding_gate, entrance]
-  output: way_tags_<CITY_ID>_BUF.csv
+  output: way_tags_<CITY_ID>.csv
 
 palettes:
   library: catalogs/palettes_custom.yaml
@@ -152,6 +152,12 @@ bridges:                                             # bridge map; delete the bl
   # variants: [backbone, cream]                      # default: poster.variants
   top_n: 12                                          # numbered on the map and named in the chart
   merge_m: 30                                        # pieces this close, with the same name, are one bridge
+  chart_marker_size: 34                              # chart dots: same symbols as the map legend
+  names:                                             # each bridge's own name, not the street over it
+    corrections: config/names/bridge_names_<CITY_ID>.csv   # osm_id,osm_name,corrected_name,source,note
+    # prefixes: [Puente, Paso a desnivel, Paso elevado, Paso superior, Viaducto, Pasarela]
+    # fallback: "Bridge on {street}"                # no bridge name in the data
+  # definition_note: >-                              # text under the bridge summary (default in bridges.py)
   # background and bridges
   street_strength: 0.40                              # other streets: share of the text colour in the background
   street_width: 0.25
@@ -210,6 +216,7 @@ viewer:
   cite_from: null                                    # CITATION.cff path if present; else cite: below
   about: >
     TO FILL IN: what the map shows, the area and buffer, k for the sampled betweenness,
+    that the graph holds drivable OpenStreetMap streets (footways, paths and steps excluded),
     and that all streets are treated as open (gated communities included).
 
 cite:

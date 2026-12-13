@@ -12,6 +12,7 @@ import shutil
 
 import numpy as np
 import geopandas as gpd
+import pandas as pd
 import yaml
 
 import classes
@@ -219,7 +220,10 @@ def _bridges(e, cfg, flag, prov, metric_crs, buffer_geom, ddir, nd):
     if not bc.get("make") or (cfg.get("viewer") or {}).get("bridges", True) is False:
         return None
     import bridges as _b
-    pieces, table = _b.group_bridges(e, cfg, flag, metric_crs, float(bc.get("merge_m", 30)))
+    # same grouping and names as the bridge map (bridge_names: corrections CSV, bridge:name, ...);
+    # quiet prov: warnings come through, the bridge map already records the inputs and stats
+    pieces, table = _b.group_bridges(e, cfg, flag, metric_crs, float(bc.get("merge_m", 30)),
+                                     prov=_QuietProv(prov))
     if table.empty:
         return None
     region = gpd.GeoSeries([buffer_geom], crs=metric_crs).to_crs(4326)
@@ -238,6 +242,12 @@ def _bridges(e, cfg, flag, prov, metric_crs, buffer_geom, ddir, nd):
                  "b": float(r.btw_length_weighted), "p": round(float(p_), 4)}
         if int(r.rank) <= top_n:
             props["t"] = 1
+        ns = str(getattr(r, "name_source", "") or "")
+        if ns:
+            props["ns"] = ns                       # which rule named it (see bridge_names.py)
+        on = getattr(r, "osm_name", "")
+        if not _isnull(on) and str(on).strip() and str(on).strip() != str(r.street):
+            props["on"] = str(on).strip()          # the street name the OSM piece carries
         if has_ids:
             props["o"] = [i for i in str(r.osm_ids).split(";") if i.isdigit()][:5]
         if has_zone and str(r.zone) != "outside zones":
@@ -249,6 +259,38 @@ def _bridges(e, cfg, flag, prov, metric_crs, buffer_geom, ddir, nd):
     _write_geojson(p, feats)
     prov.stat("viewer_bridges", {"points": len(feats), "kb": round(os.path.getsize(p) / 1e3, 1)})
     return len(feats), top_n
+
+
+def _sea(cfg, vc, prov, metric_crs, buffer_geom, ddir):
+    """sea.geojson: water areas around the city (simplified, WGS84); True if written."""
+    import bridges as _b
+    srcs = vc.get("sea")
+    if srcs is None:
+        srcs = [w for w in ((cfg.get("bridges") or {}).get("water") or []) if w.get("kind") == "area"]
+    elif isinstance(srcs, dict):
+        srcs = [srcs]
+    if not srcs:
+        return False
+    margin = float(vc.get("sea_margin_km", 30)) * 1000            # beyond the map, so panning stays blue
+    region = gpd.GeoSeries([buffer_geom.buffer(margin)], crs=metric_crs).to_crs(4326).total_bounds
+    areas = [g for _, g in _b.load_water(srcs, tuple(region), metric_crs, _QuietProv(prov))]
+    if not areas:
+        return False
+    geom = gpd.GeoSeries(pd.concat([a.geometry for a in areas]), crs=metric_crs).union_all()
+    geom = geom.intersection(buffer_geom.buffer(margin).envelope).simplify(float(vc.get("sea_simplify_m", 30)))
+    if geom.is_empty:
+        return False
+    g4 = gpd.GeoSeries([geom], crs=metric_crs).to_crs(4326).iloc[0]
+    p = os.path.join(ddir, "sea.geojson")
+    import shapely
+    from shapely.geometry import mapping
+    g4 = shapely.set_precision(g4, 1e-4)                          # ~10 m: plenty for a background fill
+    _write_geojson(p, [{"type": "Feature", "properties": {}, "geometry": mapping(g4)}])
+    for i, src in enumerate(srcs):
+        if src.get("path") and os.path.exists(src["path"]):
+            prov.input(f"viewer_sea_{i}", src["path"])
+    prov.stat("viewer_sea_kb", round(os.path.getsize(p) / 1e3, 1))
+    return True
 
 
 def make(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, inter=None):
@@ -351,6 +393,11 @@ def make(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, inte
                                for r in out_.itertuples() if r.geometry is not None and not r.geometry.is_empty])
             prov.stat("viewer_context_features", len(out_))
 
+    # sea / lakes: water areas, drawn under everything (coastal cities). Source: viewer.sea
+    # (same format as bridges.water: path, kind: area, origin) or, if absent, the kind: area
+    # entries of bridges.water, so the bridge map and the viewer show the same sea.
+    has_sea = _sea(cfg, vc, prov, metric_crs, buffer_geom, ddir)
+
     # street names of the main corridors, as permanent labels from a given zoom
     sl = vc.get("street_labels") or {}
     street_labels = []
@@ -420,6 +467,9 @@ def make(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, inte
         "basemap": basemap,
         "has_background": os.path.exists(os.path.join(ddir, "background.geojson")),
         "has_context": os.path.exists(os.path.join(ddir, "context.geojson")),
+        "has_sea": has_sea,
+        "sea_colors": {"light": (vc.get("sea_colors") or {}).get("light", "#dfe4e2"),
+                       "dark": (vc.get("sea_colors") or {}).get("dark", "#0e1622")},
         "has_intersections": has_inter,
         "street_labels": street_labels,
         "street_labels_min_zoom": int(sl.get("min_zoom", 13)),

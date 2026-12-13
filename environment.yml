@@ -1,0 +1,27 @@
+# SDG9-HND-NETWORKS environment (macOS, Linux and Windows; everything from conda-forge)
+#   conda env create -f environment.yml
+#   conda activate networks
+# Update after a change to this file:  conda env update -f environment.yml --prune
+name: networks
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  # graph and science (BASELINE_V2)
+  - networkx
+  - scipy
+  - numpy
+  - pandas
+  # GIS
+  - geopandas
+  - shapely
+  - pyproj
+  - pyogrio
+  - rasterio           # DEM for the terrain relief on the cities poster
+  # stage 0 (osmium extract / tags-filter / cat)
+  - osmium-tool
+  # config, posters, graphs, palettes
+  - pyyaml
+  - matplotlib
+  - colorspacious
+  - cmcrameri          # optional: Crameri palettes (crameri:...)

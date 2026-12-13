@@ -21,6 +21,7 @@ from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+import bridge_names
 import classes
 import graphs
 import poster
@@ -30,6 +31,10 @@ HOW_TO_READ = ("Every bridge in the street network, drawn by how many of the sho
                "city would cross it. The numbered ones carry the most. Routes are measured by distance, "
                "not travel time or traffic.")
 TRUE = ("1", "t", "true", "yes")
+# shown under the summary; bridges.definition_note in the config overrides it (one line per line)
+DEFINITION_NOTE = ("A bridge is one or more OpenStreetMap pieces tagged bridge=yes that\n"
+                   "touch and share a name. Only bridges on the analysed street network\n"
+                   "are counted; small culverts are included when mapped as bridges.")
 
 
 def is_bridge(e):
@@ -57,15 +62,29 @@ def contrast(a, b):
     return (la + 0.05) / (lb + 0.05)
 
 
-def strong_color(cols, bg, ink, bc):
+def _hue_gap(a, b):
+    """Angle between two hues in degrees (0..180); grey colours count as far from everything."""
+    import colorsys
+    ha, _, sa = colorsys.rgb_to_hls(*to_rgb(a))
+    hb, _, sb = colorsys.rgb_to_hls(*to_rgb(b))
+    if sa < 0.12 or sb < 0.12:
+        return 180.0
+    d = abs(ha - hb) * 360.0
+    return min(d, 360.0 - d)
+
+
+def strong_color(cols, bg, ink, bc, water=None):
     """The bridge colour, taken from the palette.
     1. bridges.bridge_color in the config wins when set.
     2. Otherwise walk the palette from the top colour down and take the first one that is
        readable on the background (bridges.min_contrast, default 3:1, the usual minimum for map
        symbols) and is still a colour: not near-black, near-white or grey. On a light background
        this lands on the dark side of the palette, on a dark background on the light side.
-    3. Only if no palette colour qualifies: the most colourful one, same hue, its lightness moved
-       until it is readable (saturation at least bridges.min_saturation, default 0.45)."""
+       It must also differ from the water colour (hue at least bridges.water_hue_gap_deg apart,
+       default 45), or the bridges disappear into the rivers they cross.
+    3. Only if no palette colour qualifies: the most colourful one that is not water-coloured
+       (if every one is, the hue opposite the water: a warm colour against blue rivers), its
+       lightness moved until it is readable (saturation at least bridges.min_saturation, 0.45)."""
     import colorsys
     fixed = bc.get("bridge_color", "auto")
     if fixed and str(fixed).lower() != "auto":
@@ -80,12 +99,21 @@ def strong_color(cols, bg, ink, bc):
         _, l_, s_ = hls(c)
         return s_ >= 0.2 and l_min <= l_ <= l_max
 
+    gap = float(bc.get("water_hue_gap_deg", 45))
+
+    def not_water(c):
+        return water is None or _hue_gap(c, water) >= gap
+
     down = [to_hex(c) for c in reversed(list(cols))]          # top colour first
     for c in down:
-        if contrast(c, bg) >= target and is_colour(c):
+        if contrast(c, bg) >= target and is_colour(c) and not_water(c):
             return c
-    best = max(down, key=lambda c: hls(c)[2])                 # the most colourful
-    h, l, s = hls(best)
+    pool = [c for c in down if not_water(c)]
+    if pool:
+        h, l, s = hls(max(pool, key=lambda c: hls(c)[2]))     # the most colourful non-water colour
+    else:                                                      # whole palette is water-coloured:
+        hw, lw_, _ = hls(water)                                # take the opposite hue
+        h, l, s = (hw + 0.5) % 1.0, lw_, 0.7
     s = max(s, float(bc.get("min_saturation", 0.45)))
     darker = luminance(bg) >= 0.5
     for l2 in (np.linspace(l, l_min, 61) if darker else np.linspace(l, l_max, 61)):
@@ -97,10 +125,11 @@ def strong_color(cols, bg, ink, bc):
 
 # --- one row per physical bridge ------------------------------------------------------------
 
-def group_bridges(e, cfg, flag, metric_crs, merge_m=30.0):
+def group_bridges(e, cfg, flag, metric_crs, merge_m=30.0, prov=None):
     """OSM bridge pieces inside the report area, joined into one bridge when they touch
     (within merge_m metres) and carry the same name or ref (or both have none).
-    Returns (pieces with bridge_id, ranked table)."""
+    Each bridge is then named by bridge_names (corrections CSV, bridge:name, 'Puente ...' names,
+    else 'Bridge on <street>'). Returns (pieces with bridge_id, ranked table)."""
     m = cfg["inputs"]["metric"]
     b = e[is_bridge(e) & e[flag]].to_crs(metric_crs).copy()
     if b.empty:
@@ -128,8 +157,9 @@ def group_bridges(e, cfg, flag, metric_crs, merge_m=30.0):
     agg["btw_length_weighted"] = agg["w"] / agg["length_m"].clip(lower=1e-9)
     agg = agg.sort_values("btw_length_weighted", ascending=False).reset_index(drop=True)
     agg["rank"] = np.arange(1, len(agg) + 1)
-    # a readable, unique label: the name/ref, else "Unnamed bridge"; repeats get the zone or a number
-    lab = agg["key"].where(agg["key"].astype(str).str.strip() != "", "Unnamed bridge").astype(str)
+    # the bridge's own name (bridge_names), not the street over it; repeats get the zone or a number
+    agg = bridge_names.label_groups(b, agg, (cfg.get("bridges") or {}).get("names"), prov)
+    lab = agg["name_resolved"].astype(str)
     dup = lab.duplicated(keep=False)
     if "zone" in b and b["zone"].nunique() > 1:   # zone only helps where there are several (SPS metro)
         lab = pd.Series(np.where(dup & (agg["zone"].astype(str) != "outside zones"),
@@ -217,7 +247,7 @@ def _lines(gdf):
 
 def make_variants(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs):
     bc = cfg.get("bridges") or {}
-    pieces, table = group_bridges(e, cfg, flag, metric_crs, float(bc.get("merge_m", 30)))
+    pieces, table = group_bridges(e, cfg, flag, metric_crs, float(bc.get("merge_m", 30)), prov=prov)
     if table.empty:
         prov.warn("bridges: no bridge pieces (OSM bridge=yes) inside the report area; bridge map skipped")
         return
@@ -250,14 +280,16 @@ def make(e, pieces, table, water, report_geom, buffer_geom, cfg, out_dir, flag, 
     th = poster.theme(pc)
     bg, INK, MUTED = th["background"], th["ink"], th["muted"]
     cols, _ = classes.colors(cfg)
-    strong = strong_color(cols, bg, INK, bc)            # top colour, readable on this background
-    if strong != to_hex(cols[-1]):
-        prov.stat(f"bridges_color{suffix}", {"palette_top": to_hex(cols[-1]), "used": strong,
-                                             "contrast": round(contrast(strong, bg), 2)})
-    street_col = mix(bg, INK, float(bc.get("street_strength", 0.16)))
     light = sum(to_rgb(bg)) / 3 >= 0.5
     wc = bc.get("water_color", "auto")
     water_col = (mix(bg, "#4f86b0", 0.65) if light else mix(bg, "#5a93bf", 0.75)) if wc == "auto" else wc
+    has_water = bool(bc.get("water"))
+    strong = strong_color(cols, bg, INK, bc, water_col if has_water else None)   # readable, not water-blue
+    if strong != to_hex(cols[-1]):
+        prov.stat(f"bridges_color{suffix}", {"palette_top": to_hex(cols[-1]), "used": strong,
+                                             "contrast": round(contrast(strong, bg), 2),
+                                             "hue_gap_to_water": round(_hue_gap(strong, water_col), 1)})
+    street_col = mix(bg, INK, float(bc.get("street_strength", 0.16)))
     top_n = int(bc.get("top_n", 12))
     soft = mix(bg, strong, float(bc.get("other_strength", 0.7)))   # "other" bridges: softer, still visible
     graphs.set_theme(INK, MUTED, th["accent"], classes=list(cols)[:-1] + [strong])  # chart dots match
@@ -285,8 +317,8 @@ def make(e, pieces, table, water, report_geom, buffer_geom, cfg, out_dir, flag, 
                                      linewidths=float(bc.get("street_width", 0.25)), zorder=1))
     # 2. water
     for kind, g in water:
-        if kind == "area":
-            g.plot(ax=ax, color=water_col, linewidth=0, zorder=2)
+        if kind == "area":                     # sea, lakes: under the streets, so piers and shore roads show
+            g.plot(ax=ax, color=water_col, alpha=float(bc.get("water_area_alpha", 0.35)), linewidth=0, zorder=0.5)
         else:
             base = float(bc.get("water_width", 1.5))
             size_col = bc.get("water_size_field", "UPLAND_SKM")    # HydroRIVERS: upstream area (km²)
@@ -383,7 +415,14 @@ def make(e, pieces, table, water, report_geom, buffer_geom, cfg, out_dir, flag, 
     # chart and summary
     low = GridSpec(1, 2, figure=fig, left=0.2, right=0.95, top=0.24, bottom=0.07, wspace=0.3)
     ax1 = fig.add_subplot(low[0, 0]); ax1.set_facecolor("none")
-    graphs.lollipop(ax1, table, top_n, numbered=True, on_map=on_map, what="bridges")
+    ms = float(bc.get("chart_marker_size", 34))        # chart dots: same symbols as the map legend
+    chart_styles = {
+        "water": dict(s=ms, color=strong, edgecolors=bg, linewidths=0.6),         # filled
+        "road": dict(s=ms, facecolors=bg, edgecolors=strong, linewidths=1.3),     # ring
+        "other": dict(s=ms * 0.6, color=soft, edgecolors=bg, linewidths=0.4),     # smaller, softer
+    }
+    graphs.lollipop(ax1, table, top_n, numbered=True, on_map=on_map, what="bridges",
+                    kind_col="crosses", kind_styles=chart_styles)
     ax2 = fig.add_subplot(low[0, 1]); ax2.axis("off")
     share = table["w"].head(top_n).sum() / max(table["w"].sum(), 1e-12) * 100
     km = table["length_m"].sum() / 1000
@@ -391,10 +430,7 @@ def make(e, pieces, table, water, report_geom, buffer_geom, cfg, out_dir, flag, 
     lines = [f"{len(table):,} bridges in the network ({km:,.1f} km of bridge)",
              f"over water {ct.get('water', 0):,} · over a road {ct.get('road', 0):,} · other {ct.get('other', 0):,}",
              f"The top {min(top_n, len(table))} carry {share:.0f} % of all route use on bridges.",
-             "",
-             "A bridge is one or more OpenStreetMap pieces tagged bridge=yes that",
-             "touch and share a name; footbridges and small culverts are included",
-             "when mapped as bridges."]
+             ""] + str(bc.get("definition_note", DEFINITION_NOTE)).strip().splitlines()
     ax2.text(0.0, 0.95, "\n".join(lines), transform=ax2.transAxes, ha="left", va="top",
              fontsize=w_in * 0.5, color=INK, linespacing=1.7)
     prov.stat("bridges_top_share_pct", round(float(share), 1))

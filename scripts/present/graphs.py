@@ -52,17 +52,33 @@ def _style(ax):
     ax.tick_params(colors=T["ink"], labelsize=8)
 
 
-def lollipop(ax, streets, top_n=15, numbered=False, on_map=None, what="corridors"):
+def lollipop(ax, streets, top_n=15, numbered=False, on_map=None, what="corridors",
+             kind_col=None, kind_styles=None, max_chars=44):
     """numbered: add each street's rank, the numbers used on the map (label_style: numbers).
-    on_map: ranks that have a number on the map; the others are marked '(off map)'."""
+    on_map: ranks that have a number on the map; the others are marked '(off map)'.
+    kind_col / kind_styles: optional. When given, each dot is drawn with the style of its kind
+    (e.g. the bridge map's water / road / other symbols, so the chart matches the map legend);
+    kind_styles maps each kind to matplotlib scatter arguments. Kinds without a style, and charts
+    without kind_col (the street poster), keep the plain dot in the top class colour."""
     d = streets.head(top_n).iloc[::-1]
     y = np.arange(len(d))
-    ax.hlines(y, 0, d["btw_length_weighted"], color=T["muted"], lw=1)
-    ax.plot(d["btw_length_weighted"], y, "o", color=top_color(), ms=5)
-    names = [s[:34] for s in d["street"]]
+    x = d["btw_length_weighted"].values
+    ax.hlines(y, 0, x, color=T["muted"], lw=1, zorder=2)
+    plain = np.ones(len(d), bool)
+    if kind_col and kind_styles and kind_col in d.columns:
+        kinds = d[kind_col].astype(str).values
+        for kind, sty in kind_styles.items():
+            sel = kinds == kind
+            if sel.any():
+                ax.scatter(x[sel], y[sel], zorder=3, **sty)
+                plain &= ~sel
+    if plain.any():
+        ax.plot(x[plain], y[plain], "o", color=top_color(), ms=5, zorder=3)
+    names = [s if len(s) <= max_chars else s[:max_chars - 1].rstrip() + "…" for s in d["street"]]
     if numbered:
         names = [f"{name}  {len(d) - i}" + ("" if on_map is None or (len(d) - i) in on_map else " (off map)")
                  for i, name in enumerate(names)]   # rank at the axis, next to the bar
+    ax.set_yticks(y, names, fontsize=8)
     ax.set_yticks(y, names, fontsize=8)
     ax.set_xlabel("Length-weighted edge betweenness (normalized)", fontsize=8, color=T["ink"])
     ax.set_title(f"Top {len(d)} {what}", fontsize=10, color=T["ink"], loc="left")

@@ -156,13 +156,27 @@ def _labels(ax, fig, em, flag, streets, cfg, pc, metric_crs, w_in, ink, bg, circ
                     return True
         return False
 
-    pls = (cfg.get("places") or {}).get("items", [])
-    if pls and (cfg.get("places") or {}).get("on_poster", True):
+    plc = cfg.get("places") or {}
+    pls = plc.get("items", [])
+    if pls and plc.get("on_poster", True):
         pts = gpd.GeoSeries([Point(float(q["lon"]), float(q["lat"])) for q in pls], crs=4326).to_crs(metric_crs)
         for q, pt in zip(pls, pts):
-            if put(pt.x, pt.y, str(q["name"]).upper(), fontsize=w_in * 0.85, color=ink, fontweight="bold",
-                   zorder=40, path_effects=[pe.withStroke(linewidth=4, foreground=bg)]):
+            # optional offset: the name moves away from the town (km east, km north); a dot marks the
+            # town and a thin line joins them, so the name no longer covers what is at the centre
+            dx, dy = (q.get("label_offset_km") or plc.get("label_offset_km") or [0, 0])
+            lx, ly = pt.x + float(dx) * 1000, pt.y + float(dy) * 1000
+            moved = bool(dx or dy)
+            halo = [pe.withStroke(linewidth=4, foreground=bg)]
+            if put(lx, ly, str(q["name"]).upper(), fontsize=w_in * 0.85, color=ink, fontweight="bold",
+                   zorder=40, path_effects=halo):
                 place_boxes.append(taken[-1])
+                if moved:
+                    ax.plot([pt.x, lx], [pt.y, ly], color=ink, lw=0.8, alpha=0.8, zorder=39,
+                            solid_capstyle="round", path_effects=[pe.withStroke(linewidth=2.2, foreground=bg)])
+                    ax.plot([pt.x], [pt.y], marker="o", ms=4, color=ink, mec=bg, mew=1.0, zorder=41)
+            elif moved:
+                print(f"  WARNING: place '{q['name']}': label_offset_km {dx}, {dy} puts the name outside the "
+                      f"map or on another label; not drawn", file=sys.stderr)
     n_lab = int(pc.get("label_top_n", 8))
     numbers = pc.get("label_style", "names") == "numbers"
     listed = []                                # (rank, name) for the side list
@@ -275,13 +289,11 @@ def footer(fig, cfg, w_in, ink, muted, bg, stats):
     sig = cfg.get("signature") or {}
     fig.text(0.95, 0.01, f"Map: {sig.get('author', '')} · ORCID {sig.get('orcid', '')}",
              ha="right", fontsize=w_in * 0.42, color=muted)
-    dark_bg = sum(to_rgb(bg)) / 3 < 0.5
-    logo = sig.get("logo_dark") if dark_bg and sig.get("logo_dark") else sig.get("logo")
-    if logo and os.path.exists(logo):
-        img = plt.imread(logo)
-        if dark_bg and not sig.get("logo_dark") and img.ndim == 3 and img.shape[2] == 4:
-            img = img.copy()                   # mono logo on a dark theme: draw it in the ink colour
-            img[..., :3] = to_rgb(ink)
+    import logo as L                           # logo file + tint for the background (logo.py)
+    img, lpath, how = L.load(sig, bg, ink)
+    if img is None and lpath:
+        print(f"      logo: {how}")
+    if img is not None:
         lax = fig.add_axes([0.9, 0.022, 0.05, 0.03]); lax.imshow(img); lax.axis("off")
 
 
@@ -303,6 +315,39 @@ def variant_cfg(cfg, v, prov):
         if k in t:
             c2["poster"][k] = t[k]
     return c2
+
+
+SEA_DEFAULT = {"light": "#dfe4e2", "dark": "#0e1622"}   # same as the cities poster and the viewer
+
+
+def _sea(ax, cfg, pc, prov, metric_crs, buffer_geom, bg):
+    """Water areas under the streets. Source: poster.sea (path, kind: area, origin) or, by
+    default, the kind: area entries of bridges.water, so poster, bridge map and viewer match.
+    Colour: poster.sea_color, else the light / dark default by background."""
+    srcs = pc.get("sea")
+    if srcs is False:
+        return
+    if srcs is None:
+        srcs = [w for w in ((cfg.get("bridges") or {}).get("water") or []) if w.get("kind") == "area"]
+    elif isinstance(srcs, dict):
+        srcs = [srcs]
+    if not srcs:
+        return
+    import geopandas as gpd
+    import bridges as _b
+    from matplotlib.colors import to_rgb
+
+    from viewer import _QuietProv               # load_water records into prov; keep warnings only
+    region = gpd.GeoSeries([buffer_geom.buffer(30000)], crs=metric_crs).to_crs(4326).total_bounds
+    areas = [g for _, g in _b.load_water(srcs, tuple(region), metric_crs, _QuietProv(prov))]
+    if not areas:
+        return
+    col = pc.get("sea_color") or SEA_DEFAULT["dark" if sum(to_rgb(bg)) / 3 < 0.5 else "light"]
+    for g in areas:
+        g.plot(ax=ax, color=col, linewidth=0, zorder=0)
+    for i, src in enumerate(srcs):
+        if src.get("path") and os.path.exists(src["path"]):
+            prov.input(f"poster_sea_{i}", src["path"])
 
 
 def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, suffix=""):
@@ -344,6 +389,7 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
 
     ax = fig.add_subplot(gs[1, :])
     ax.set_facecolor(bg); ax.set_aspect("equal"); ax.axis("off")
+    _sea(ax, cfg, pc, prov, metric_crs, buffer_geom, bg)     # coastal cities: sea under everything
     # buffer edges first, in grey
     buf = em[~em[flag]]
     ax.add_collection(LineCollection(_lines(buf), colors=th["buffer"], linewidths=0.2, zorder=1))
@@ -391,6 +437,8 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
         mids = em[em[flag]].geometry.interpolate(0.5, normalized=True)
         circle = _round_map(ax, ext, pc, cfg, metric_crs, bg, MUTED,
                             pts=np.column_stack([mids.x.values, mids.y.values]))
+        prov.stat(f"poster_circle{suffix}", {"radius_km": round(circle[2] / 1000, 2),
+                                             "fixed": bool(pc.get("map_radius_km"))})
 
     # labels last (after the extent), places first, then corridor names; a label that would
     # overlap one already placed, or fall outside the circle, is skipped

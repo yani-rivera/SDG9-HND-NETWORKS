@@ -21,9 +21,17 @@ THEMES = {
 }
 
 
-def theme(pc):
-    t = dict(THEMES.get(pc.get("theme", "light"), THEMES["light"]))
+def theme(pc, palette=None):
+    """Theme colours. background, ink, muted, buffer and accent may be a colour or a colour spec
+    (see resolve_color): e.g. background: {from: "palette:1", darker: 0.6}. palette = the theme's
+    class colours, needed for palette:N."""
+    name = pc.get("theme", "light")
+    t = dict(THEMES.get(name, THEMES["light"]))
     t.update({k: pc[k] for k in ("background", "ink", "muted", "buffer", "accent", "glow") if k in pc})
+    light = name != "dark"
+    t["background"] = resolve_color(t["background"], None, None, None, palette, light, "background")
+    for k in ("ink", "muted", "buffer", "accent"):
+        t[k] = resolve_color(t[k], None, None, t["background"], palette, light, k)
     return t
 
 
@@ -273,22 +281,61 @@ def make_variants(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag
             make(e, streets, gaps, report_geom, buffer_geom, c2, out_dir, flag, prov, metric_crs, suffix=f"_{v}")
 
 
-def footer(fig, cfg, w_in, ink, muted, bg, stats):
+# --- text styles (title, subtitle, how to read, stats, credits, signature) ------------------------
+# poster.text.<part> in the config: size (pt) or scale (x poster width in inches), color, weight, style.
+# color: ink | muted | palette:N | "#rrggbb" | {from: <colour>, lighter|darker: 0..1} | {light, dark}. Missing keys keep
+# the defaults below, which are the look before release 1.3.0. bridges.text.<part> overrides it on the bridge map.
+TEXT_DEFAULTS = {
+    "title":       {"scale": 2.4,  "color": "ink",   "weight": "bold"},
+    "subtitle":    {"scale": 0.9,  "color": "ink"},
+    "how_to_read": {"scale": 0.62, "color": "muted", "style": "italic"},
+    "stats":       {"scale": 0.45, "color": "ink"},
+    "credits":     {"scale": 0.38, "color": "muted"},
+    "signature":   {"scale": 0.42, "color": "muted"},
+}
+
+
+def resolve_color(*a, **k):
+    """Moved to palette.py (all colour logic lives there); kept here so older calls still work."""
+    import palette
+    return palette.resolve_color(*a, **k)
+
+
+def text_kw(pc, part, w_in, ink, muted, bg, over=None, palette=None):
+    """Matplotlib text keywords for one part of the poster text (see TEXT_DEFAULTS)."""
+    st = dict(TEXT_DEFAULTS[part])
+    for src in ((pc or {}).get("text") or {}, (over or {}).get("text") or {}):
+        st.update({k: v for k, v in (src.get(part) or {}).items() if v is not None})
+    size = float(st["size"]) if st.get("size") is not None else w_in * float(st["scale"])
+    kw = {"fontsize": size, "color": resolve_color(st.get("color", "ink"), ink, muted, bg, palette,
+                                                   what=f"text.{part}.color")}
+    if st.get("weight"):
+        kw["fontweight"] = st["weight"]
+    if st.get("style"):
+        kw["style"] = st["style"]
+    return kw
+
+
+def footer(fig, cfg, w_in, ink, muted, bg, stats, over=None, palette=None):
     """Stats line, credits, signature and logo (the same on every poster of the series)."""
     from matplotlib.colors import to_rgb
     import textwrap
-    fs = w_in * 0.38                                   # credits font size (pt)
+    pc = cfg.get("poster") or {}
+    k_cred = text_kw(pc, "credits", w_in, ink, muted, bg, over, palette)
+    k_stats = text_kw(pc, "stats", w_in, ink, muted, bg, over, palette)
+    k_sig = text_kw(pc, "signature", w_in, ink, muted, bg, over, palette)
+    fs = k_cred["fontsize"]                            # credits font size (pt)
     fig_h_pt = fig.get_figheight() * 72
     # wrap the credits so they stop before the signature (about 62 % of the width)
     width_chars = max(40, int(0.62 * w_in * 72 / (0.55 * fs)))
     cred = textwrap.fill(" ".join(cfg.get("credits", "").split()), width=width_chars)
     n_lines = cred.count("\n") + 1
-    fig.text(0.05, 0.01, cred, fontsize=fs, color=muted, va="bottom", linespacing=1.35)
+    fig.text(0.05, 0.01, cred, va="bottom", linespacing=1.35, **k_cred)
     stats_y = 0.01 + (n_lines * fs * 1.35 + fs * 0.9) / fig_h_pt    # the stats line sits above the credits
-    fig.text(0.05, max(0.022, stats_y), stats, fontsize=w_in * 0.45, color=ink, va="bottom")
+    fig.text(0.05, max(0.022, stats_y), stats, va="bottom", **k_stats)
     sig = cfg.get("signature") or {}
     fig.text(0.95, 0.01, f"Map: {sig.get('author', '')} · ORCID {sig.get('orcid', '')}",
-             ha="right", fontsize=w_in * 0.42, color=muted)
+             ha="right", **k_sig)
     import logo as L                           # logo file + tint for the background (logo.py)
     img, lpath, how = L.load(sig, bg, ink)
     if img is None and lpath:
@@ -354,12 +401,12 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
     pc = cfg.get("poster") or {}
     m = cfg["inputs"]["metric"]
     import matplotlib.patheffects as pe
-    th = theme(pc)
+    cols, wid = classes.colors(cfg)
+    th = theme(pc, cols)
     bg, INK, MUTED = th["background"], th["ink"], th["muted"]
     em = e.to_crs(metric_crs)
     b, log = classes.breaks(em.loc[em[flag], m], cfg)
     k = classes.classify(em[m], b, log)
-    cols, wid = classes.colors(cfg)
     chart_cols = list(cols)                    # charts: the palette as configured (readable bars)
     # style: lines (default) = crisp lines as in the circle posters: no halo, lower classes
     # faded toward the background, one line scale; glow = the old look with halos on dark themes
@@ -377,15 +424,14 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
                   left=0.05, right=0.95, top=float(pc.get("top", 0.97)), bottom=0.05)
 
     head = fig.add_subplot(gs[0, :]); head.axis("off")
-    head.text(0.5, float(pc.get("title_y", 0.65)), cfg["area"]["title"], ha="center", va="center", fontsize=w_in * 2.4,
-              fontweight="bold", color=INK)
+    head.text(0.5, float(pc.get("title_y", 0.65)), cfg["area"]["title"], ha="center", va="center",
+              **text_kw(pc, "title", w_in, INK, MUTED, bg, palette=chart_cols))
     head.text(0.5, 0.15, cfg["area"].get("subtitle", ""), ha="center", va="center",
-              fontsize=w_in * 0.9, color=INK)
+              **text_kw(pc, "subtitle", w_in, INK, MUTED, bg, palette=chart_cols))
     htr = pc.get("how_to_read", HOW_TO_READ)    # one line for readers: what the colours mean
     if htr:
         head.text(0.5, float(pc.get("how_to_read_y", -0.12)), str(htr).strip(), ha="center", va="center",
-                  fontsize=w_in * 0.62,
-                  color=MUTED, style="italic")
+                  **text_kw(pc, "how_to_read", w_in, INK, MUTED, bg, palette=chart_cols))
 
     ax = fig.add_subplot(gs[1, :])
     ax.set_facecolor(bg); ax.set_aspect("equal"); ax.axis("off")
@@ -512,7 +558,7 @@ def make(e, streets, gaps, report_geom, buffer_geom, cfg, out_dir, flag, prov, m
     st = prov.rec["stats"]
     stats = (f"{st.get('edges', 0):,} edges · {st.get('edges_in_report_area', 0):,} {pc.get('report_name', 'inside the boundary')} · "
              f"OSM snapshot {cfg['inputs']['osm_snapshot_date']}")
-    footer(fig, cfg, w_in, INK, MUTED, bg, stats)
+    footer(fig, cfg, w_in, INK, MUTED, bg, stats, palette=chart_cols)
 
     for f in pc.get("formats", ["png", "pdf"]):
         p = os.path.join(out_dir, f"poster_{cfg['area']['id']}{suffix}.{f}")

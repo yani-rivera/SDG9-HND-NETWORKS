@@ -79,18 +79,29 @@ python SDG11_TRNSPT_PKG_OSM_NETWORK_BASELINE_V2.py \
     --calculate_pagerank true \
     --calculate_eigenvector false
 
+Excluding ways
+--------------
+--exclude_ways takes a CSV (utf-8 or utf-8-sig) of OSM way ids to leave out of the graph,
+with columns osm_id, reason, source (required) and note (optional): for example a footbridge
+that OpenStreetMap tags as a road in the snapshot used. Every row must say why and on what
+evidence. Excluded ways are counted, listed in network_metadata_<LABEL>.json with their
+reason and source, and any listed id not found in the XML is reported (usually: already fixed
+in OpenStreetMap, so the row can go).
+
 Version
 -------
 PIPELINE_VERSION : SDG11_TRNSPT_PKG_OSM_NETWORK_BASELINE_V2
-SCRIPT_VERSION   : 2.0
+SCRIPT_VERSION   : 2.1  (2.1: --exclude_ways)
 ===============================================================================
 """
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
 import struct
 import sys
@@ -106,7 +117,7 @@ import networkx as nx
 
 
 PIPELINE_VERSION = "SDG11_TRNSPT_PKG_OSM_NETWORK_BASELINE_V2"
-SCRIPT_VERSION = "2.0"
+SCRIPT_VERSION = "2.1"
 
 DEFAULT_SAMPLE_SIZE = 500
 DEFAULT_TOP_N = 100
@@ -181,6 +192,10 @@ def parse_arguments():
     parser.add_argument("--top_n", type=int, default=DEFAULT_TOP_N,
                         help="Number of top records written to top_nodes/top_edges CSV files.")
 
+    parser.add_argument("--exclude_ways", default=None,
+                        help="Optional CSV of OSM way ids to leave out of the graph "
+                             "(columns osm_id, reason, source; note optional).")
+
     return parser.parse_args()
 
 
@@ -221,10 +236,46 @@ def encode_gpkg_linestring(coords):
 
 
 # =============================================================================
+# EXCLUDED WAYS
+# =============================================================================
+
+def load_exclusions(path):
+    """{way_id: {reason, source, note}} from the exclusion CSV; {} when no path is given."""
+    if not path:
+        return {}
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"--exclude_ways file not found: {path}")
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    cols = {c.strip() for c in (rows[0].keys() if rows else []) if c}
+    missing_cols = {"osm_id", "reason", "source"} - cols
+    if rows and missing_cols:
+        raise ValueError(f"{path}: missing columns {sorted(missing_cols)} (need osm_id, reason, source)")
+    out = {}
+    for i, r in enumerate(rows, start=2):
+        r = {k.strip(): (v or "").strip() for k, v in r.items() if k}
+        if not any(r.values()):
+            continue
+        ids = re.findall(r"\d+", r.get("osm_id", ""))
+        if len(ids) != 1 or not r.get("reason") or not r.get("source"):
+            raise ValueError(f"{path} row {i}: needs one osm_id (way), a reason and a source")
+        out[ids[0]] = {"reason": r["reason"], "source": r["source"], "note": r.get("note", "")}
+    return out
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# =============================================================================
 # OSM XML SCANNING
 # =============================================================================
 
-def scan_highway_ways(osm_xml_path):
+def scan_highway_ways(osm_xml_path, excluded=None):
     print()
     print("=" * 78)
     print("PASS 1/3: SCANNING WAYS AND FILTERING TO highway=*")
@@ -236,6 +287,8 @@ def scan_highway_ways(osm_xml_path):
     needed_node_ids = set()
     total_ways_seen = 0
     fclass_counts = Counter()
+    excluded = excluded or {}
+    excluded_found = {}                     # way id -> highway class it had
 
     context = ET.iterparse(osm_xml_path, events=("end",))
 
@@ -246,7 +299,9 @@ def scan_highway_ways(osm_xml_path):
         total_ways_seen += 1
         tags = {t.get("k"): t.get("v") for t in elem.findall("tag")}
 
-        if "highway" in tags:
+        if "highway" in tags and elem.get("id") in excluded:
+            excluded_found[elem.get("id")] = tags.get("highway")
+        elif "highway" in tags:
             nd_refs = [nd.get("ref") for nd in elem.findall("nd")]
 
             if len(nd_refs) >= 2:
@@ -272,13 +327,21 @@ def scan_highway_ways(osm_xml_path):
     print(f"  Total ways seen          : {total_ways_seen:,}")
     print(f"  Highway ways kept        : {len(ways):,}")
     print(f"  Distinct node IDs needed : {len(needed_node_ids):,}")
+    if excluded:
+        print(f"  Ways excluded (list)     : {len(excluded_found):,} of {len(excluded):,} listed")
+        for wid, fc in excluded_found.items():
+            print(f"    w{wid} (highway={fc}): {excluded[wid]['reason']}")
+        not_found = sorted(set(excluded) - set(excluded_found))
+        if not_found:
+            print(f"  WARNING: {len(not_found)} listed way(s) not in this XML: {', '.join(not_found)} "
+                  "(already fixed in OSM, filtered out earlier, or a wrong id): drop the rows no longer needed")
     print(f"  Time                     : {elapsed:.2f}s")
     print()
     print("  Top highway classes:")
     for fclass, count in fclass_counts.most_common(15):
         print(f"    {str(fclass):22} {count:,}")
 
-    return ways, needed_node_ids, fclass_counts, total_ways_seen
+    return ways, needed_node_ids, fclass_counts, total_ways_seen, excluded_found
 
 
 def scan_needed_node_coords(osm_xml_path, needed_node_ids):
@@ -876,6 +939,14 @@ def write_summary_and_metadata(
         for k, v in scan_stats.items():
             writer.writerow(["scan", k, v])
 
+        rec = getattr(args, "exclusions_record", None)
+        if rec:
+            writer.writerow(["parameters", "exclude_ways_file", rec["file"]])
+            writer.writerow(["parameters", "exclude_ways_sha256", rec["sha256"]])
+            for w in rec["ways"]:
+                writer.writerow(["excluded_way", w["osm_id"],
+                                 f"{w['reason']} [{w['source']}]" + ("" if w["found"] else " (not in input)")])
+
         for k, v in graph_stats.items():
             writer.writerow(["graph", k, v])
 
@@ -946,6 +1017,7 @@ def write_summary_and_metadata(
             "calculate_eigenvector": args.calculate_eigenvector,
             "top_n": args.top_n
         },
+        "excluded_ways": getattr(args, "exclusions_record", None),
         "scan_stats": scan_stats,
         "graph_stats": graph_stats,
         "output_counts": {
@@ -997,11 +1069,22 @@ def main():
         print(f"  PageRank                 : {args.calculate_pagerank}")
         print(f"  Eigenvector              : {args.calculate_eigenvector}")
         print(f"  Seed                     : {args.seed}")
+        print(f"  Exclude ways             : {args.exclude_ways or 'none'}")
 
         if not os.path.exists(args.osm_xml):
             raise FileNotFoundError(f"OSM XML not found: {args.osm_xml}")
 
-        ways, needed_node_ids, fclass_counts_raw, total_ways_seen = scan_highway_ways(args.osm_xml)
+        excluded = load_exclusions(args.exclude_ways)
+        ways, needed_node_ids, fclass_counts_raw, total_ways_seen, excluded_found = scan_highway_ways(
+            args.osm_xml, excluded)
+        args.exclusions_record = None
+        if args.exclude_ways:
+            args.exclusions_record = {
+                "file": str(args.exclude_ways),
+                "sha256": file_sha256(args.exclude_ways),
+                "ways": [{"osm_id": wid, "highway": excluded_found.get(wid), "found": wid in excluded_found,
+                          **meta} for wid, meta in excluded.items()],
+            }
         node_coords, total_nodes_seen, missing_node_count = scan_needed_node_coords(args.osm_xml, needed_node_ids)
 
         scan_stats = {
@@ -1011,6 +1094,7 @@ def main():
             "total_nodes_seen": total_nodes_seen,
             "coordinates_kept": len(node_coords),
             "missing_referenced_node_ids": missing_node_count,
+            "excluded_ways_removed": len(excluded_found),
             "raw_highway_class_counts": dict(fclass_counts_raw),
         }
 

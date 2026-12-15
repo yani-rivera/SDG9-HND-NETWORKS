@@ -172,6 +172,7 @@ def _bridge_colors(cfg, theme_colors, th):
 
 def _themes(cfg, cols, wid):
     """{name: {dark, colors, widths}} for the viewer's theme switch."""
+    import copy
     import palette
     t = cfg.get("themes") or {}
     names = (cfg.get("viewer") or {}).get("themes") or palette.theme_names(cfg)
@@ -181,8 +182,14 @@ def _themes(cfg, cols, wid):
             import poster as _p
             pc = {"theme": t[n].get("theme", "light")}
             pc.update({k: t[n][k] for k in ("background", "buffer", "ink") if k in t[n]})
-            th = _p.theme(pc)
             cl = t[n]["colors"]
+            if isinstance(cl, (list, tuple)):
+                pal = list(cl)
+            else:                           # a palette spec: resolve it as the poster does
+                c2 = copy.deepcopy(cfg)
+                c2.setdefault("classes", {})["colors"] = cl
+                pal = list(classes.colors(c2)[0])
+            th = _p.theme(pc, pal)          # background / buffer / ink may use palette:N, lighter, darker
             br = _bridge_colors(cfg, cl, th)
             out[n] = {"dark": t[n].get("theme") == "dark", "colors": cl,
                       "widths": t[n].get("widths") or wid,
@@ -228,8 +235,7 @@ def _bridges(e, cfg, flag, prov, metric_crs, buffer_geom, ddir, nd):
         return None
     region = gpd.GeoSeries([buffer_geom], crs=metric_crs).to_crs(4326)
     water = _b.load_water(bc.get("water"), region, metric_crs, _QuietProv(prov))
-    table = _b.classify_crossings(pieces, table, e.to_crs(metric_crs), water,
-                                  float(bc.get("water_tol_m", 150)))
+    pieces, table = _b.crossings_and_names(pieces, table, e, water, cfg, metric_crs, _QuietProv(prov))
     top_n = int(bc.get("top_n", 12))
     pct = np.log10(table["btw_length_weighted"].clip(lower=1e-12)).rank(pct=True).fillna(0)
     has_ids = "osm_id" in pieces.columns

@@ -86,7 +86,7 @@ def _resolve_value(value, n, cfg, poster_cfg, where):
     # the highest class must stand out: on a light background lightness falls from lowest
     # to highest class, on a dark one it rises
     L = [_lightness(x) for x in colors]
-    bg = _lightness(_p.theme(poster_cfg)["background"])
+    bg = _lightness(_p.theme(poster_cfg, colors)["background"])
     dark = bg < 50
     steady = all(b >= a - 2 for a, b in zip(L, L[1:])) if dark else all(a >= b - 2 for a, b in zip(L, L[1:]))
     warnings = []
@@ -153,3 +153,48 @@ def resolve(cfg, prov=None):
         for name, info in record.items():
             for w in info["check"]["warnings"]:
                 prov.warn(f"palette {name}: {w}")
+
+
+# --- colour specs: pick a colour from the theme and adjust it ------------------------------------
+# Used for text (poster.text), theme colours (background, ink, muted, buffer, accent) and the cities
+# poster. They don't make colours: they pick from the palette above and make them lighter or darker.
+
+def resolve_color(v, ink, muted, bg, palette=None, light=None, what="text colour"):
+    """A colour spec -> a colour. Forms:
+        ink | muted | background            the theme colours
+        palette:N                           the Nth colour of the theme palette (1 = first, -1 = last)
+        "#rrggbb" or any matplotlib colour
+        {from: <spec>, lighter: 0.3}        mixed 30 % toward white (darker: toward black)
+        {light: <spec>, dark: <spec>}       one per background (light or dark)
+    light: whether the background is light (default: from bg)."""
+    from matplotlib.colors import is_color_like
+    if isinstance(v, dict):
+        if "light" in v or "dark" in v:
+            if light is None:
+                light = bg is None or sum(to_rgb(bg)) / 3 >= 0.5
+            return resolve_color(v.get("light" if light else "dark") or "ink", ink, muted, bg, palette, light, what)
+        base = resolve_color(v.get("from", v.get("color", "ink")), ink, muted, bg, palette, light, what)
+        c = np.array(to_rgb(base))
+        if v.get("lighter"):
+            c = c + (1 - c) * float(v["lighter"])
+        if v.get("darker"):
+            c = c * (1 - float(v["darker"]))
+        return to_hex(np.clip(c, 0, 1))
+    s_ = str(v).strip()
+    if s_ in ("ink", "muted", "background"):
+        out = {"ink": ink, "muted": muted, "background": bg}[s_]
+        if out is None:
+            raise SystemExit(f"{what}: '{s_}' cannot be used here (use a colour or palette:N)")
+        return out
+    if s_.startswith("palette:"):
+        if not palette:
+            raise SystemExit(f"{what}: {s_} needs the theme palette (classes.colors)")
+        try:
+            i = int(s_.split(":", 1)[1])
+            return list(palette)[i - 1 if i > 0 else i]
+        except (ValueError, IndexError):
+            raise SystemExit(f"{what}: {s_} is not in a palette of {len(palette)} colours (1..{len(palette)} or -1..-{len(palette)})")
+    if not is_color_like(s_):
+        raise SystemExit(f"{what}: {v!r} is not a colour (ink, muted, palette:N, '#rrggbb', "
+                         "{from, lighter|darker} or {light, dark})")
+    return s_

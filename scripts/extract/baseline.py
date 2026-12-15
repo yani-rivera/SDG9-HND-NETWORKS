@@ -1,4 +1,7 @@
-"""Run BASELINE_V2 on the extracted OSM XML with the parameters from the config."""
+"""Run BASELINE_V2 on the extracted OSM XML with the parameters from the config.
+baseline.exclude (optional): CSV of OSM way ids left out of the graph (BASELINE_V2 >= 2.1,
+--exclude_ways); each row needs osm_id, reason and source."""
+import os
 import subprocess
 import sys
 import time
@@ -18,6 +21,10 @@ def run(cfg, xml, out_dir, dry, prov):
            "--calculate_pagerank", str(b.get("pagerank", False)).lower(),
            "--calculate_eigenvector", str(b.get("eigenvector", False)).lower(),
            "--top_n", str(b.get("top_n", 100))]
+    if b.get("exclude"):
+        if not os.path.exists(b["exclude"]):
+            raise SystemExit(f"baseline.exclude not found: {b['exclude']} (run from the project root)")
+        cmd += ["--exclude_ways", b["exclude"]]
     shown = " ".join(f'"{c}"' if " " in c else c for c in cmd)
     print(f"  $ {shown}")
     if dry:

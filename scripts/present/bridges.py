@@ -159,22 +159,52 @@ def group_bridges(e, cfg, flag, metric_crs, merge_m=30.0, prov=None):
     agg["rank"] = np.arange(1, len(agg) + 1)
     # the bridge's own name (bridge_names), not the street over it; repeats get the zone or a number
     agg = bridge_names.label_groups(b, agg, (cfg.get("bridges") or {}).get("names"), prov)
-    lab = agg["name_resolved"].astype(str)
+    b, agg = unique_labels(b, agg)
+    c = b.dissolve(by="bridge_id").geometry.centroid.to_crs(4326)
+    agg["lon"] = agg["bridge_id"].map(c.x).round(6)
+    agg["lat"] = agg["bridge_id"].map(c.y).round(6)
+    return b, agg
+
+
+def unique_labels(b, agg):
+    """One label per bridge from name_resolved; repeats get the zone (where there are several) or #n."""
+    lab = agg["name_resolved"].astype(str).reset_index(drop=True)
     dup = lab.duplicated(keep=False)
     if "zone" in b and b["zone"].nunique() > 1:   # zone only helps where there are several (SPS metro)
-        lab = pd.Series(np.where(dup & (agg["zone"].astype(str) != "outside zones"),
-                                 lab + " (" + agg["zone"].astype(str) + ")", lab))
+        z = agg["zone"].astype(str).reset_index(drop=True)
+        lab = pd.Series(np.where(dup & (z != "outside zones"), lab + " (" + z + ")", lab))
     seen = {}
     out = []
     for s_ in lab:
         seen[s_] = seen.get(s_, 0) + 1
         out.append(s_ if seen[s_] == 1 else f"{s_} #{seen[s_]}")
+    agg = agg.copy()
     agg["street"] = out                       # 'street' so the shared chart and numbering read it
-    c = b.dissolve(by="bridge_id").geometry.centroid.to_crs(4326)
-    agg["lon"] = agg["bridge_id"].map(c.x).round(6)
-    agg["lat"] = agg["bridge_id"].map(c.y).round(6)
+    b = b.copy()
     b["street_label"] = b["bridge_id"].map(dict(zip(agg["bridge_id"], agg["street"])))
     return b, agg
+
+
+def crossings_and_names(pieces, table, e, water, cfg, metric_crs, prov=None):
+    """What each bridge crosses, then descriptive labels for bridges with no name of their own
+    (bridge_names): the street from the approaches, then 'street sobre water' or 'street sobre
+    street', then unique labels again, then the review table. Shared by the bridge map and the
+    viewer, so both show the same names."""
+    bc = cfg.get("bridges") or {}
+    names_cfg = bc.get("names")
+    tol = float(bc.get("water_tol_m", 150))
+    em = e.to_crs(metric_crs)
+    table = classify_crossings(pieces, table, em, water, tol)
+    roads = em[~is_bridge(em)].copy()                  # the network's non-bridge edges
+    roads["key"] = street_key(roads)
+    table = bridge_names.approach_streets(pieces, table, roads, names_cfg, prov=prov)
+    table = bridge_names.water_names(pieces, table, water, names_cfg, tol, prov)
+    table = bridge_names.road_names(pieces, table, roads, names_cfg, prov)
+    pieces, table = unique_labels(pieces, table)
+    review = (names_cfg or {}).get("review")
+    if review:
+        bridge_names.write_review(pieces, table, review, city_field="zone", prov=prov)
+    return pieces, table
 
 
 # --- what each bridge crosses -------------------------------------------------------------------
@@ -255,7 +285,7 @@ def make_variants(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_
     prov.stat("bridges_physical", int(len(table)))
     region = gpd.GeoSeries([buffer_geom], crs=metric_crs).to_crs(4326)
     water = load_water(bc.get("water"), region, metric_crs, prov)
-    table = classify_crossings(pieces, table, e.to_crs(metric_crs), water, float(bc.get("water_tol_m", 150)))
+    pieces, table = crossings_and_names(pieces, table, e, water, cfg, metric_crs, prov)
     counts = table["crosses"].value_counts().to_dict()
     prov.stat("bridges_by_crossing", {k: int(v) for k, v in counts.items()})
     if not water:
@@ -277,9 +307,9 @@ def make_variants(e, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_
 def make(e, pieces, table, water, report_geom, buffer_geom, cfg, out_dir, flag, prov, metric_crs, suffix=""):
     pc = dict(cfg.get("poster") or {})
     bc = cfg.get("bridges") or {}
-    th = poster.theme(pc)
-    bg, INK, MUTED = th["background"], th["ink"], th["muted"]
     cols, _ = classes.colors(cfg)
+    th = poster.theme(pc, cols)
+    bg, INK, MUTED = th["background"], th["ink"], th["muted"]
     light = sum(to_rgb(bg)) / 3 >= 0.5
     wc = bc.get("water_color", "auto")
     water_col = (mix(bg, "#4f86b0", 0.65) if light else mix(bg, "#5a93bf", 0.75)) if wc == "auto" else wc
@@ -302,13 +332,13 @@ def make(e, pieces, table, water, report_geom, buffer_geom, cfg, out_dir, flag, 
                   left=0.05, right=0.95, top=float(pc.get("top", 0.97)), bottom=0.05)
     head = fig.add_subplot(gs[0, :]); head.axis("off")
     head.text(0.5, float(pc.get("title_y", 0.65)), bc.get("title", cfg["area"]["title"]), ha="center", va="center",
-              fontsize=w_in * 2.4, fontweight="bold", color=INK)
+              **poster.text_kw(pc, "title", w_in, INK, MUTED, bg, bc, list(cols)))
     head.text(0.5, 0.15, bc.get("subtitle", "Bridges and the routes that cross them"), ha="center",
-              va="center", fontsize=w_in * 0.9, color=INK)
+              va="center", **poster.text_kw(pc, "subtitle", w_in, INK, MUTED, bg, bc, list(cols)))
     htr = bc.get("how_to_read", HOW_TO_READ)
     if htr:
         head.text(0.5, float(pc.get("how_to_read_y", -0.12)), str(htr).strip(), ha="center", va="center",
-                  fontsize=w_in * 0.62, color=MUTED, style="italic")
+                  **poster.text_kw(pc, "how_to_read", w_in, INK, MUTED, bg, bc, list(cols)))
 
     ax = fig.add_subplot(gs[1, :])
     ax.set_facecolor(bg); ax.set_aspect("equal"); ax.axis("off")
@@ -440,7 +470,7 @@ def make(e, pieces, table, water, report_geom, buffer_geom, cfg, out_dir, flag, 
     cf = dict(cfg)                                      # the poster credits plus the bridge map's own
     if bc.get("credits_extra"):                         # (e.g. the rivers)
         cf["credits"] = (cfg.get("credits", "").strip() + " " + str(bc["credits_extra"]).strip()).strip()
-    poster.footer(fig, cf, w_in, INK, MUTED, bg, stats)
+    poster.footer(fig, cf, w_in, INK, MUTED, bg, stats, over=bc, palette=list(cols))
     for f in pc.get("formats", ["png", "pdf"]):
         p = os.path.join(out_dir, f"bridges_map_{cfg['area']['id']}{suffix}.{f}")
         fig.savefig(p, facecolor=bg)

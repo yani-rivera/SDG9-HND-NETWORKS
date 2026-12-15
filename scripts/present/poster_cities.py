@@ -91,6 +91,56 @@ def _mix(a, b, t):
     return tuple(a * (1 - t) + b * t)
 
 
+def _lum(c):
+    v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in to_rgb(c)]
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+
+def contrast_ratio(a, b):
+    """WCAG contrast ratio of two colours (1 to 21)."""
+    hi, lo = sorted((_lum(a), _lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable(col, bg, ink, target=4.5):
+    """col, moved toward ink just enough to reach the target contrast on bg (4.5:1 = WCAG AA for
+    text). Colours that already pass come back unchanged."""
+    if contrast_ratio(col, bg) >= target:
+        return col
+    for t in np.linspace(0.05, 1.0, 20):
+        c = _mix(col, ink, t)
+        if contrast_ratio(c, bg) >= target:
+            return c
+    return ink
+
+
+def cite_line(pc, prov_warn=None):
+    """'How to cite: ...' for the footer. pc['cite'] (text) wins; else built from the repo's
+    CITATION.cff (pc['citation_cff'], default CITATION.cff): authors, year, title, version, DOI.
+    pc['cite'] = false turns it off."""
+    if pc.get("cite") is False:
+        return None
+    if pc.get("cite"):
+        return "How to cite: " + str(pc["cite"]).strip()
+    path = pc.get("citation_cff", "CITATION.cff")
+    if not os.path.exists(path):
+        if prov_warn:
+            prov_warn(f"{path} not found; poster drawn without a 'How to cite' line (set cite: or citation_cff:)")
+        return None
+    with open(path, encoding="utf-8") as fh:
+        cff = yaml.safe_load(fh) or {}
+    names = []
+    for a in cff.get("authors") or []:
+        fam, giv = a.get("family-names", ""), a.get("given-names", "")
+        ini = " ".join(w[0] + "." for w in str(giv).split() if w)
+        names.append(f"{fam}, {ini}".strip(", ") if fam else a.get("name", ""))
+    year = str(cff.get("date-released", ""))[:4] or time.strftime("%Y")
+    parts = [join_names([n for n in names if n], "&") or None, f"({year})", cff.get("title"),
+             f"(v{cff['version']})" if cff.get("version") else None,
+             f"https://doi.org/{cff['doi']}" if cff.get("doi") else None]
+    return "How to cite: " + " ".join(str(x) for x in parts if x)
+
+
 def bridge_layer(cfg, cc, ctr, circle, crs, prov):
     """Bridges and rivers of one city inside its circle, centred at 0,0.
     Bridges: the city's bridge_groups_<ID>.csv from present.py (same grouping, names and crossing
@@ -137,7 +187,7 @@ def draw_bridges(ax, b, col, bg, bp):
     if b is None or b.empty:
         return
     s_min, s_max = map(float, bp.get("dot_sizes", [6, 110]))
-    soft = _mix(bg, col, float(bp.get("other_strength", 0.6)))
+    soft = _mix(bg, col, float(bp.get("other_strength", 0.75)))
     b = b.sort_values("p")
     sz = s_min + (s_max - s_min) * b["p"].values ** 1.5
     kinds = b["kind"].values
@@ -155,24 +205,80 @@ def draw_bridges(ax, b, col, bg, bp):
 
 
 def bridge_legend(fig, pc, bp, bg, ink, muted, ns, y, water_col):
-    """Key for the bridges poster, in neutral ink (each city has its own colour): what a dot
-    crosses, what its size means, and the rivers. Centred at figure height y."""
+    """Key for the bridges poster, in neutral ink (each city has its own colour), in two rows so
+    the two scales read apart: what a dot crosses (its shape) and how many routes cross it (its
+    size). Each row starts with its own label. Centred at figure height y (first row)."""
     from matplotlib.lines import Line2D
     s_min, s_max = map(float, bp.get("dot_sizes", [6, 110]))
     ms_big = s_max ** 0.5                              # scatter s is points²; markersize is points
     ms_mid = ((s_min + s_max) / 2) ** 0.5
     ms_small = max(s_min ** 0.5, 2.0)
-    soft = _mix(bg, ink, float(bp.get("other_strength", 0.6)))
-    h = [Line2D([], [], lw=0, marker="o", ms=ms_mid, color=ink, mec=bg, mew=0.6, label="over water"),
-         Line2D([], [], lw=0, marker="o", ms=ms_mid, color=bg, mec=ink, mew=1.2, label="over a road (overpass)"),
-         Line2D([], [], lw=0, marker="o", ms=ms_mid * 0.75, color=soft, mec=bg, mew=0.4,
-                label="other (ravine, or water not in the data)"),
-         Line2D([], [], lw=0, marker="o", ms=ms_small, color=ink, mec=bg, mew=0.4, label="fewer routes cross it"),
-         Line2D([], [], lw=0, marker="o", ms=ms_big, color=ink, mec=bg, mew=0.6, label="more routes cross it"),
-         Line2D([], [], color=water_col, lw=2.0, label="rivers")]
-    leg = fig.legend(handles=h, loc="center", bbox_to_anchor=(0.5, y), ncol=int(bp.get("legend_ncol", 6)),
-                     frameon=False, fontsize=ns * float(bp.get("legend_size", 0.4)), labelcolor=ink,
-                     handlelength=1.6, columnspacing=1.8, handletextpad=0.6)
+    soft = _mix(bg, ink, float(bp.get("other_strength", 0.75)))
+    fs = ns * float(bp.get("legend_size", 0.55))
+    row_gap = float(bp.get("legend_row_gap_in", 0.42)) / fig.get_figheight()
+    lead_col = readable(muted, bg, ink)
+    rows = [
+        (bp.get("legend_label_crosses", "What it crosses"),
+         [Line2D([], [], lw=0, marker="o", ms=ms_mid, color=ink, mec=bg, mew=0.6, label="water"),
+          Line2D([], [], lw=0, marker="o", ms=ms_mid, color=bg, mec=ink, mew=1.4, label="a road (overpass)"),
+          Line2D([], [], lw=0, marker="o", ms=ms_mid * 0.75, color=soft, mec=bg, mew=0.4,
+                 label="other (ravine, or water not in the data)"),
+          Line2D([], [], color=water_col, lw=2.4, label="rivers")]),
+        (bp.get("legend_label_size", "Dot size"),
+         [Line2D([], [], lw=0, marker="o", ms=ms_small, color=ink, mec=bg, mew=0.4, label="fewer routes cross it"),
+          Line2D([], [], lw=0, marker="o", ms=ms_mid, color=ink, mec=bg, mew=0.5, label=" "),
+          Line2D([], [], lw=0, marker="o", ms=ms_big, color=ink, mec=bg, mew=0.6, label="more routes cross it")]),
+    ]
+    renderer = fig.canvas.get_renderer()
+    inv = fig.transFigure.inverted()
+    legs, leads = [], []
+    for i, (lead, h) in enumerate(rows):                # place, then measure
+        yy = y - i * row_gap
+        leg = fig.legend(handles=h, loc="center left", bbox_to_anchor=(0.0, yy), ncol=len(h),
+                         frameon=False, fontsize=fs, labelcolor=ink, handlelength=1.4,
+                         columnspacing=1.6, handletextpad=0.5, borderaxespad=0, borderpad=0)
+        t = fig.text(0.0, yy, lead.upper(), ha="right", va="center", color=lead_col,
+                     fontsize=fs * 0.82, fontweight="bold")
+        legs.append(leg)
+        leads.append(t)
+    lw = max(t.get_window_extent(renderer).transformed(inv).width for t in leads)
+    gw = max(L.get_window_extent(renderer).transformed(inv).width for L in legs)
+    pad = 0.012
+    x0 = 0.5 - (lw + pad + gw) / 2 + lw + pad           # labels | rows, the whole block centred
+    for i, (leg, t) in enumerate(zip(legs, leads)):     # one left edge for every row
+        yy = y - i * row_gap
+        leg.set_bbox_to_anchor((x0, yy), transform=fig.transFigure)
+        t.set_x(x0 - pad)
+    return legs
+
+
+def streets_legend(fig, pc, bg, ink, muted, ns, y, n_cls, widths):
+    """Key for the streets poster, in neutral ink (each city has its own colour): the classes as
+    lines from thin and faint (fewest routes) to thick and strong (most), as drawn in every
+    circle. Same style as the bridges key; centred at figure height y."""
+    from matplotlib.lines import Line2D
+    cols = ramp(ink, bg, n_cls, float(pc.get("ramp_start", 0.72)))
+    scale = float(pc.get("line_scale", 1.0)) * float(pc.get("legend_line_scale", 2.0))  # visible at key size
+    h = [Line2D([], [], color=cols[c_ix], lw=widths[min(c_ix, len(widths) - 1)] * scale,
+                solid_capstyle="round", label=" ") for c_ix in range(n_cls)]
+    fs = ns * float(pc.get("legend_size", 0.55))
+    renderer = fig.canvas.get_renderer()
+    inv = fig.transFigure.inverted()
+    leg = fig.legend(handles=h, loc="center left", bbox_to_anchor=(0.0, y), ncol=len(h), frameon=False,
+                     fontsize=fs, labelcolor=ink, handlelength=2.2, columnspacing=0.5, handletextpad=0.0,
+                     borderaxespad=0, borderpad=0)
+    lead = fig.text(0.0, y, str(pc.get("legend_label", "Routes along the street")).upper(), ha="right",
+                    va="center", color=readable(muted, bg, ink), fontsize=fs * 0.82, fontweight="bold")
+    low = fig.text(0.0, y, pc.get("legend_low", "fewer routes"), ha="right", va="center", color=ink, fontsize=fs)
+    high = fig.text(0.0, y, pc.get("legend_high", "more routes"), ha="left", va="center", color=ink, fontsize=fs)
+    w = lambda a: a.get_window_extent(renderer).transformed(inv).width
+    pad, gap = 0.012, 0.008                              # label | low ── lines ── high
+    total = w(lead) + pad + w(low) + gap + w(leg) + gap + w(high)
+    x_low = 0.5 - total / 2 + w(lead) + pad + w(low)     # right edge of 'fewer routes'
+    lead.set_x(x_low - w(low) - pad)
+    low.set_x(x_low)
+    leg.set_bbox_to_anchor((x_low + gap, y), transform=fig.transFigure)
+    high.set_x(x_low + gap + w(leg) + gap)
     return leg
 
 
@@ -243,7 +349,7 @@ def segments(geoms):
 NUMBER_WORDS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
                 "Ten", "Eleven", "Twelve"]
 DEFAULT_TITLE = "{n_word} {city_word}, Many Paths"
-DEFAULT_SUBTITLE = "Edge betweenness centrality of the street networks of {cities}"
+DEFAULT_SUBTITLE = "Betweenness centrality: the streets most shortest routes pass through, in {cities}"
 DEFAULT_TITLE_BRIDGES = "{n_word} {city_word}, Many Crossings"
 DEFAULT_SUBTITLE_BRIDGES = "Bridges and the routes that cross them in {cities}"
 
@@ -285,14 +391,15 @@ def _label_block(fig, x, y, cc, ll, col, ink, muted, ns, ha="center", extra=None
     """Name, country, coordinates and note as one block centred at (x, y) in figure fractions.
     Spacing is in points, so the block looks the same whatever the poster height."""
     from matplotlib.transforms import offset_copy
+    small = readable(muted, fig.get_facecolor(), ink)        # grey text, but never below 4.5:1
     lines = [(spaced(cc["name"].upper()), col, ns, {"fontweight": "bold"}),
-             (f"—  {spaced(cc.get('country', 'HONDURAS').upper())}  —", ink, ns * 0.42, {}),
-             (dms(*ll), muted, ns * 0.38, {})]
+             (f"—  {spaced(cc.get('country', 'HONDURAS').upper())}  —", ink, ns * 0.46, {}),
+             (dms(*ll), small, ns * 0.44, {})]
     if cc.get("note"):
-        lines.append((cc["note"], muted, ns * 0.36, {"style": "italic"}))
+        lines.append((cc["note"], small, ns * 0.44, {"style": "italic"}))
     if extra:
-        lines.append((extra, ink, ns * 0.36, {}))
-    gaps = [ns * 1.55, ns * 0.95, ns * 0.85, ns * 0.8]       # points from each line to the next
+        lines.append((extra, ink, ns * 0.44, {}))
+    gaps = [ns * 1.6, ns * 1.05, ns * 0.98, ns * 0.95]       # points from each line to the next
     total = sum(gaps[:len(lines) - 1])
     off = total / 2                                          # start above the centre, end below it
     for j, (text, colr, fs, kw) in enumerate(lines):
@@ -337,7 +444,12 @@ def make(pc, cfg_path):
     vertical = layout == "vertical"
     W = float(pc.get("width_in", 18 if vertical else 24))
     if vertical:                                             # one row per city: circle + text beside it
-        head_in, foot_in = float(pc.get("header_in", 2.4)), float(pc.get("footer_in", 1.9))
+        if subject == "bridges":
+            head_default = 2.9 if (pc.get("bridges") or {}).get("legend", True) else 2.4
+        else:
+            head_default = 2.6 if pc.get("legend", True) else 2.4
+        head_in = float(pc.get("header_in", head_default))
+        foot_in = float(pc.get("footer_in", 2.1))
         row_in = float(pc.get("row_in", W * 0.46))
         H = float(pc.get("height_in", head_in + foot_in + k * row_in))
     else:
@@ -422,10 +534,10 @@ def make(pc, cfg_path):
                  fontsize=ns, fontweight="bold")
         fig.text(cx, y - 0.045, f"—  {spaced(cc.get('country', 'HONDURAS').upper())}  —", ha="center", va="top",
                  color=ink, fontsize=ns * 0.42)
-        fig.text(cx, y - 0.072, dms(*ll), ha="center", va="top", color=muted,
+        fig.text(cx, y - 0.072, dms(*ll), ha="center", va="top", color=readable(muted, bg, ink),
                  fontsize=ns * 0.38)
         if cc.get("note"):
-            fig.text(cx, y - 0.098, cc["note"], ha="center", va="top", color=muted,
+            fig.text(cx, y - 0.098, cc["note"], ha="center", va="top", color=readable(muted, bg, ink),
                      fontsize=ns * 0.36, style="italic")
         if extra:
             fig.text(cx, y - (0.124 if cc.get("note") else 0.098), extra, ha="center", va="top", color=ink,
@@ -450,6 +562,10 @@ def make(pc, cfg_path):
         y_leg = fy(float(ly)) if ly is not None else (fy(1.95) if vertical else 0.875)
         bridge_legend(fig, pc, bp, bg, ink, muted, ns, y_leg,
                       legend_water or (_mix(bg, "#4f86b0", 0.55) if sum(to_rgb(bg)) / 3 >= 0.5 else _mix(bg, "#5a93bf", 0.6)))
+    if subject == "streets" and pc.get("legend", True):   # the key: classes as lines
+        ly = pc.get("legend_y_in")
+        y_leg = fy(float(ly)) if ly is not None else (fy(1.95) if vertical else 0.875)
+        streets_legend(fig, pc, bg, ink, muted, ns, y_leg, n_cls, widths)
     scale_note = (f"Same scale · each circle {rmax / 1000:.0f} km radius" if same else "Circles not to the same scale")
     if subject == "bridges":
         foot = [scale_note + " · dot size: share of the shortest routes that cross the bridge, ranked within each city",
@@ -457,6 +573,11 @@ def make(pc, cfg_path):
     else:
         foot = [scale_note + " · line weight and colour: edge betweenness class within each city (6 = highest)",
                 "Compare cities by class, not by value. " + (pc.get("credits") or "").strip()]
+    net_note = pc.get("network_note", "Network: streets cars can use (OpenStreetMap drivable roads); "
+                                      "footways, paths and steps are not included")
+    if net_note:                                       # what the routes run on, said on the poster
+        foot.insert(1, str(net_note).strip())
+        rec["network_note"] = str(net_note).strip()
     dates = {str(c["osm_snapshot_date"]) for c in rec["cities"]}
     if len(dates) == 1:                     # one snapshot for every city: say it once
         snaps = f"snapshot {dates.pop()} for all {len(rec['cities'])} cities"
@@ -466,12 +587,17 @@ def make(pc, cfg_path):
                 + " © OpenStreetMap contributors (ODbL 1.0) · " + snaps)
     if pc.get("inspired_by"):
         foot.append(str(pc["inspired_by"]).strip())
-    fs_foot = float(pc.get("footer_size", W * 0.42 if not vertical else 10.5))
-    fig.text(0.03, foot_y, "\n".join(foot), ha="left", va="bottom", color=muted, fontsize=fs_foot, linespacing=1.6)
+    cite = cite_line(pc, lambda m: (print("  WARNING:", m, file=sys.stderr), rec.setdefault("warnings", []).append(m)))
+    if cite:
+        foot.append(cite)
+        rec["cite"] = cite
+    fs_foot = float(pc.get("footer_size", W * 0.42 if not vertical else 12))
+    foot_col = readable(muted, bg, ink)
+    fig.text(0.03, foot_y, "\n".join(foot), ha="left", va="bottom", color=foot_col, fontsize=fs_foot, linespacing=1.6)
     sig = pc.get("signature") or {}
     if sig.get("author"):
         fig.text(0.97, foot_y, f"Map: {sig['author']} · ORCID {sig.get('orcid', '')}", ha="right", va="bottom",
-                 color=muted, fontsize=fs_foot)
+                 color=foot_col, fontsize=fs_foot)
     import logo as L                        # same rule as the city posters (logo.py)
     img, lpath, how = L.load(sig, bg, ink)
     print(f"  logo: {how}" + (f" ({lpath})" if lpath and img is not None else ""))

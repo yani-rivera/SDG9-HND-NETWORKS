@@ -5,6 +5,7 @@ class colours the main marks; the histogram colours each bar by the class it fal
 doubles as the legend. The old single 'accent' is only a fallback when no palette is set.
 """
 import os
+import re
 
 import matplotlib
 
@@ -52,14 +53,42 @@ def _style(ax):
     ax.tick_params(colors=T["ink"], labelsize=8)
 
 
+def wrap_label(s, max_chars=44, lines=2):
+    """Break a long label at spaces into at most `lines` lines of max_chars; only what still does
+    not fit is cut with an ellipsis. Short labels come back unchanged."""
+    s = str(s)
+    if len(s) <= max_chars:
+        return s
+    # keep a trailing "(City Name)" on one line: no-break spaces inside it
+    s = re.sub(r"\(([^()]*)\)\s*$", lambda m: "(" + m.group(1).replace(" ", " ") + ")", s)
+    out, rest = [], s
+    while rest and len(out) < lines:
+        if len(rest) <= max_chars:
+            out.append(rest)
+            rest = ""
+            break
+        cut = rest.rfind(" ", 0, max_chars + 1)
+        if cut <= 0 or len(out) == lines - 1:            # last line, or one long word: cut it
+            out.append(rest[:max_chars - 1].rstrip() + "…")
+            rest = ""
+            break
+        out.append(rest[:cut])
+        rest = rest[cut + 1:].lstrip()
+    return "\n".join(out)
+
+
 def lollipop(ax, streets, top_n=15, numbered=False, on_map=None, what="corridors",
-             kind_col=None, kind_styles=None, max_chars=44):
+             kind_col=None, kind_styles=None, max_chars=44, descriptive_col="name_source",
+             descriptive_values=("aka",)):
     """numbered: add each street's rank, the numbers used on the map (label_style: numbers).
     on_map: ranks that have a number on the map; the others are marked '(off map)'.
     kind_col / kind_styles: optional. When given, each dot is drawn with the style of its kind
     (e.g. the bridge map's water / road / other symbols, so the chart matches the map legend);
     kind_styles maps each kind to matplotlib scatter arguments. Kinds without a style, and charts
-    without kind_col (the street poster), keep the plain dot in the top class colour."""
+    without kind_col (the street poster), keep the plain dot in the top class colour.
+    Long labels wrap onto two lines instead of being cut. Rows whose descriptive_col is one of
+    descriptive_values (the bridges' descriptive 'aka' labels) are drawn in italics, so a label
+    made from the street and the water is never read as the bridge's own name."""
     d = streets.head(top_n).iloc[::-1]
     y = np.arange(len(d))
     x = d["btw_length_weighted"].values
@@ -74,12 +103,18 @@ def lollipop(ax, streets, top_n=15, numbered=False, on_map=None, what="corridors
                 plain &= ~sel
     if plain.any():
         ax.plot(x[plain], y[plain], "o", color=top_color(), ms=5, zorder=3)
-    names = [s if len(s) <= max_chars else s[:max_chars - 1].rstrip() + "…" for s in d["street"]]
+    names = [wrap_label(s, max_chars) for s in d["street"]]
     if numbered:
         names = [f"{name}  {len(d) - i}" + ("" if on_map is None or (len(d) - i) in on_map else " (off map)")
                  for i, name in enumerate(names)]   # rank at the axis, next to the bar
-    ax.set_yticks(y, names, fontsize=8)
-    ax.set_yticks(y, names, fontsize=8)
+    wrapped = any("\n" in n for n in names)
+    ax.set_yticks(y, names, fontsize=7 if wrapped else 8, linespacing=0.95)
+    if descriptive_col and descriptive_col in d.columns:
+        desc = d[descriptive_col].astype(str).isin(descriptive_values).values
+        for lab, is_desc in zip(ax.get_yticklabels(), desc):
+            if is_desc:
+                lab.set_fontstyle("italic")
+    ax.set_xlim(0, float(np.nanmax(x)) * 1.05 if len(x) and np.nanmax(x) > 0 else 1)
     ax.set_xlabel("Length-weighted edge betweenness (normalized)", fontsize=8, color=T["ink"])
     ax.set_title(f"Top {len(d)} {what}", fontsize=10, color=T["ink"], loc="left")
     _style(ax)
@@ -169,10 +204,10 @@ def make_all(e, streets, gaps, cfg, out_dir, flag, prov, xz=None):
         items["intersections"] = (lambda ax: intersections_bars(ax, xz), xz)
     import classes as _c
     import poster as _p
-    th = _p.theme(cfg.get("poster") or {})
+    pal, _w = _c.colors(cfg)
+    th = _p.theme(cfg.get("poster") or {}, pal)
     b, _log = _c.breaks(rep[m], cfg)
     b = _c.log_breaks(b, _log)                 # the histogram axis is always log10
-    pal, _w = _c.colors(cfg)
     for name, (draw, data) in items.items():
         fig, ax = plt.subplots(figsize=(6, 4), dpi=150)
         set_theme(th["ink"], th["muted"], th["accent"], classes=pal, breaks=b)
